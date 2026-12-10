@@ -2,6 +2,8 @@ package com.serhiy.mydb
 
 import android.app.Activity
 import android.app.DatePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -51,7 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -62,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import java.io.File
@@ -77,7 +83,7 @@ sealed class Screen {
     data class Form(val t: Tbl, val recId: Long?) : Screen()
 }
 
-val TYPES = listOf("text", "note", "image", "date", "link")
+val TYPES = listOf("text", "note", "number", "selection", "image", "date", "link")
 
 val PALETTE: List<Int> = listOf(
     0xFFB71C1C, 0xFFC2185B, 0xFF6A1B9A, 0xFF283593, 0xFF1565C0,
@@ -232,15 +238,7 @@ fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier.size(44.dp).clip(CircleShape).background(t.accent()),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        t.name.take(1).uppercase(), color = onAccent(t.accent()),
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                }
+                                TableIcon(ctx, t, 44.dp)
                                 Spacer(Modifier.width(16.dp))
                                 Text(t.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                                 IconButton(onClick = { del = t }) { Icon(Icons.Default.Delete, "Delete table") }
@@ -256,7 +254,12 @@ fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
             onDismissRequest = { del = null },
             title = { Text("Delete table?") },
             text = { Text("“${t.name}” and all its records will be deleted.") },
-            confirmButton = { TextButton(onClick = { db.deleteTable(t.id); del = null; changed() }) { Text("Delete") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (t.icon.isNotEmpty()) deleteIcon(ctx, t.icon)
+                    db.deleteTable(t.id); del = null; changed()
+                }) { Text("Delete") }
+            },
             dismissButton = { TextButton(onClick = { del = null }) { Text("Cancel") } }
         )
     }
@@ -264,9 +267,17 @@ fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
 
 // ---------- create / edit table ----------
 
-data class FieldDraft(val id: Long?, val name: String, val type: String, val origType: String? = null)
+data class FieldDraft(
+    val id: Long?, val name: String, val type: String, val origType: String? = null,
+    val opts: List<String> = emptyList()
+)
 
-private val TEXT_LIKE = setOf("text", "note")
+fun FieldDraft.toSpec() = FieldSpec(
+    id, name.trim(), type,
+    if (type == "selection") opts.map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
+)
+
+private val TEXT_LIKE = setOf("text", "note", "number", "selection")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -275,12 +286,26 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Tbl?) -> U
     var color by remember { mutableIntStateOf(editing?.let { if (it.color == 0) DEFAULT_COLOR else it.color } ?: DEFAULT_COLOR) }
     val fields = remember {
         mutableStateListOf<FieldDraft>().apply {
-            if (editing != null) addAll(db.fields(editing.id).map { FieldDraft(it.id, it.name, it.type, it.type) })
+            if (editing != null) addAll(db.fields(editing.id).map { FieldDraft(it.id, it.name, it.type, it.type, it.opts) })
             else add(FieldDraft(null, "", "text"))
         }
     }
     var removeAsk by remember { mutableStateOf<Int?>(null) }
     val swap = { a: Int, b: Int -> val x = fields[a]; fields[a] = fields[b]; fields[b] = x }
+    val ctx = LocalContext.current
+    val original = editing?.icon.orEmpty()
+    var icon by remember { mutableStateOf(original) }
+    val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) importIcon(ctx, uri)?.let { newIcon ->
+            if (icon.isNotEmpty() && icon != original) deleteIcon(ctx, icon)
+            icon = newIcon
+        }
+    }
+    val cancel = {
+        if (icon.isNotEmpty() && icon != original) deleteIcon(ctx, icon)
+        back()
+    }
+    BackHandler { cancel() }
     val valid = name.isNotBlank() && fields.any { it.name.isNotBlank() } &&
         fields.none { it.id != null && it.name.isBlank() }
     StatusBarIcons(!isSystemInDarkTheme())
@@ -288,7 +313,7 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Tbl?) -> U
         topBar = {
             TopAppBar(
                 title = { Text(if (editing == null) "New table" else "Edit table") },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
+                navigationIcon = { IconButton(onClick = { cancel() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
             )
         },
         floatingActionButton = {
@@ -297,11 +322,12 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Tbl?) -> U
                     if (valid) {
                         val list = fields.filter { it.name.isNotBlank() }
                         if (editing == null) {
-                            db.addTable(name.trim(), color, list.map { it.name.trim() to it.type })
+                            db.addTable(name.trim(), color, icon, list.map { it.toSpec() })
                             done(null)
                         } else {
-                            db.updateTable(editing.id, name.trim(), color, list.map { Triple(it.id, it.name.trim(), it.type) })
-                            done(Tbl(editing.id, name.trim(), color))
+                            db.updateTable(editing.id, name.trim(), color, icon, list.map { it.toSpec() })
+                            if (original.isNotEmpty() && original != icon) deleteIcon(ctx, original)
+                            done(Tbl(editing.id, name.trim(), color, icon))
                         }
                     }
                 },
@@ -319,6 +345,18 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Tbl?) -> U
                 value = name, onValueChange = { name = it }, label = { Text("Table name") },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
+            Text("Table icon", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TableIcon(ctx, Tbl(0, name.ifBlank { "?" }, color, icon), 64.dp)
+                Spacer(Modifier.width(16.dp))
+                FilledTonalButton(onClick = {
+                    iconPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text(if (icon.isEmpty()) "Choose image" else "Change image") }
+                if (icon.isNotEmpty()) TextButton(onClick = {
+                    if (icon != original) deleteIcon(ctx, icon)
+                    icon = ""
+                }) { Text("Remove") }
+            }
             Text("Header colour", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color(color)).padding(20.dp)
@@ -381,6 +419,7 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Tbl?) -> U
                                 )
                             }
                         }
+                        if (d.type == "selection") OptionsEditor(d.opts) { fields[i] = d.copy(opts = it) }
                     }
                 }
             }
@@ -400,6 +439,41 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Tbl?) -> U
             },
             dismissButton = { TextButton(onClick = { removeAsk = null }) { Text("Cancel") } }
         )
+    }
+}
+
+/** Editor for the predefined values of a "Selection" field. */
+@Composable
+fun OptionsEditor(opts: List<String>, onChange: (List<String>) -> Unit) {
+    var menuFor by remember { mutableStateOf<Int?>(null) }
+    Text("Options", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    opts.forEachIndexed { j, o ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = o, onValueChange = { v -> onChange(opts.toMutableList().also { it[j] = v }) },
+                singleLine = true, label = { Text("Option ${j + 1}") }, modifier = Modifier.weight(1f)
+            )
+            Box {
+                IconButton(onClick = { menuFor = j }) { Icon(Icons.Default.MoreVert, "Option menu") }
+                DropdownMenu(expanded = menuFor == j, onDismissRequest = { menuFor = null }) {
+                    DropdownMenuItem(
+                        text = { Text("Move up") }, enabled = j > 0,
+                        onClick = { menuFor = null; onChange(opts.toMutableList().also { java.util.Collections.swap(it, j, j - 1) }) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Move down") }, enabled = j < opts.size - 1,
+                        onClick = { menuFor = null; onChange(opts.toMutableList().also { java.util.Collections.swap(it, j, j + 1) }) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        onClick = { menuFor = null; onChange(opts.toMutableList().also { it.removeAt(j) }) }
+                    )
+                }
+            }
+        }
+    }
+    TextButton(onClick = { onChange(opts + "") }) {
+        Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add option")
     }
 }
 
@@ -519,6 +593,7 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
 
 // ---------- record form ----------
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FormScreen(db: Db, t: Tbl, recId: Long?, done: () -> Unit) {
     val ctx = LocalContext.current
@@ -531,7 +606,9 @@ fun FormScreen(db: Db, t: Tbl, recId: Long?, done: () -> Unit) {
         }
     }
     var pickFor by remember { mutableStateOf<Long?>(null) }
+    var openSel by remember { mutableStateOf<Long?>(null) }
     var confirmDel by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val f = pickFor
         if (uri != null && f != null) importImage(ctx, uri)?.let { vals[f] = it }
@@ -550,8 +627,21 @@ fun FormScreen(db: Db, t: Tbl, recId: Long?, done: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = done) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = fg) }
                     Spacer(Modifier.weight(1f))
-                    if (recId != null) IconButton(onClick = { confirmDel = true }) {
-                        Icon(Icons.Default.Delete, "Delete record", tint = fg)
+                    IconButton(onClick = { shareText(ctx, recordSubject(t, fields, vals), recordAsText(t, fields, vals)) }) {
+                        Icon(Icons.Default.Share, "Share as text", tint = fg)
+                    }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = fg) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Print") },
+                                onClick = { menu = false; printHtml(ctx, t.name, recordToHtml(ctx, t, fields, vals)) }
+                            )
+                            if (recId != null) DropdownMenuItem(
+                                text = { Text("Delete") },
+                                onClick = { menu = false; confirmDel = true }
+                            )
+                        }
                     }
                 }
                 Text(
@@ -582,6 +672,8 @@ fun FormScreen(db: Db, t: Tbl, recId: Long?, done: () -> Unit) {
         ) {
             fields.forEach { f ->
                 val v = vals[f.id].orEmpty()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
                 when (f.type) {
                     "image" -> OutlinedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -622,6 +714,30 @@ fun FormScreen(db: Db, t: Tbl, recId: Long?, done: () -> Unit) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                         trailingIcon = { if (v.isNotBlank()) TextButton(onClick = { openLink(ctx, v) }) { Text("Open") } }
                     )
+                    "number" -> OutlinedTextField(
+                        value = v, onValueChange = { vals[f.id] = cleanNumber(it) }, label = { Text(f.name) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    "selection" -> ExposedDropdownMenuBox(
+                        expanded = openSel == f.id,
+                        onExpandedChange = { openSel = if (it) f.id else null }
+                    ) {
+                        OutlinedTextField(
+                            value = v, onValueChange = {}, readOnly = true, label = { Text(f.name) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = openSel == f.id) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(expanded = openSel == f.id, onDismissRequest = { openSel = null }) {
+                            if (v.isNotEmpty()) DropdownMenuItem(
+                                text = { Text("(clear)") },
+                                onClick = { vals[f.id] = ""; openSel = null }
+                            )
+                            f.opts.forEach { o ->
+                                DropdownMenuItem(text = { Text(o) }, onClick = { vals[f.id] = o; openSel = null })
+                            }
+                        }
+                    }
                     "note" -> OutlinedTextField(
                         value = v, onValueChange = { vals[f.id] = it }, label = { Text(f.name) },
                         minLines = 4, modifier = Modifier.fillMaxWidth()
@@ -630,6 +746,11 @@ fun FormScreen(db: Db, t: Tbl, recId: Long?, done: () -> Unit) {
                         value = v, onValueChange = { vals[f.id] = it },
                         label = { Text(f.name) }, singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
+                }
+                }
+                if (f.type != "image" && v.isNotEmpty()) {
+                    IconButton(onClick = { copyToClipboard(ctx, f.name, v) }) { Icon(CopyIcon, "Copy ${f.name}") }
+                }
                 }
             }
             Spacer(Modifier.height(72.dp))
@@ -790,4 +911,134 @@ fun parseCsv(raw: String): List<List<String>> {
     }
     if (sb.isNotEmpty() || row.isNotEmpty()) { row.add(sb.toString()); rows.add(row) }
     return rows.filter { r -> r.any { it.isNotBlank() } }
+}
+
+/** Keeps only a valid number while typing/pasting: optional leading minus, digits, one decimal separator (. or ,). */
+fun cleanNumber(s: String): String {
+    val sb = StringBuilder()
+    var sep = false
+    for (c in s) {
+        when {
+            c in '0'..'9' -> sb.append(c)
+            c == '-' && sb.isEmpty() -> sb.append(c)
+            (c == '.' || c == ',') && !sep -> { sep = true; sb.append(c) }
+        }
+    }
+    return sb.toString()
+}
+
+// ---------- clipboard ----------
+
+fun copyToClipboard(ctx: Context, label: String, text: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    // Android 13+ shows its own confirmation
+    if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+}
+
+/** Material "content copy" icon (not part of the core icon set, so defined here). */
+val CopyIcon: ImageVector by lazy {
+    ImageVector.Builder("Copy", 24.dp, 24.dp, 24f, 24f).addPath(
+        pathData = PathParser().parsePathString(
+            "M16,1L4,1c-1.1,0 -2,0.9 -2,2v14h2L4,3h12L16,1zM19,5L8,5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2L21,7c0,-1.1 -0.9,-2 -2,-2zM19,21L8,21L8,7h11v14z"
+        ).toNodes(),
+        fill = SolidColor(Color.Black)
+    ).build()
+}
+
+// ---------- share / print a single record ----------
+
+fun recordAsText(t: Tbl, fields: List<Fld>, vals: Map<Long, String>): String {
+    val lines = fields.filter { it.type != "image" }.mapNotNull { f ->
+        vals[f.id]?.takeIf { it.isNotBlank() }?.let { "${f.name}: $it" }
+    }
+    return t.name + "\n\n" + lines.joinToString("\n")
+}
+
+fun recordSubject(t: Tbl, fields: List<Fld>, vals: Map<Long, String>): String {
+    val first = fields.firstNotNullOfOrNull { f ->
+        if (f.type == "image") null else vals[f.id]?.takeIf { it.isNotBlank() }
+    }
+    return if (first == null) t.name else "${t.name}: ${first.lines().first()}"
+}
+
+fun shareText(ctx: Context, subject: String, text: String) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    ctx.startActivity(Intent.createChooser(send, "Share record"))
+}
+
+fun recordToHtml(ctx: Context, t: Tbl, fields: List<Fld>, vals: Map<Long, String>): String {
+    fun e(s: String) = TextUtils.htmlEncode(s).replace("\n", "<br>")
+    val bg = "#%06X".format(0xFFFFFF and t.accent().toArgb())
+    val fgc = if (onAccent(t.accent()) == Color.Black) "#000" else "#fff"
+    val sb = StringBuilder(
+        "<html><head><meta charset='utf-8'><style>" +
+            "body{font-family:sans-serif;font-size:14px}" +
+            "h1{background:$bg;color:$fgc;padding:16px;border-radius:12px;margin:0 0 16px}" +
+            "table{border-collapse:collapse;width:100%}" +
+            "td{border-bottom:1px solid #ccc;padding:8px;vertical-align:top}" +
+            "td.l{width:30%;color:#555;font-weight:bold}img{max-width:100%;max-height:420px}" +
+            "</style></head><body><h1>${e(t.name)}</h1><table>"
+    )
+    for (f in fields) {
+        val v = vals[f.id].orEmpty()
+        if (v.isBlank()) continue
+        sb.append("<tr><td class='l'>${e(f.name)}</td><td>")
+        if (f.type == "image") sb.append("<img src='file://${File(ctx.filesDir, "img/$v").path}'>")
+        else sb.append(e(v))
+        sb.append("</td></tr>")
+    }
+    sb.append("</table></body></html>")
+    return sb.toString()
+}
+
+// ---------- table icon ----------
+
+/** Round table icon: the chosen image, or the table colour with the first letter of the name. */
+@Composable
+fun TableIcon(ctx: Context, t: Tbl, size: Dp) {
+    val bmp = remember(t.icon) {
+        if (t.icon.isEmpty()) null
+        else BitmapFactory.decodeFile(File(ctx.filesDir, "icons/${t.icon}").path)?.asImageBitmap()
+    }
+    if (bmp != null) {
+        Image(bmp, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
+    } else {
+        Box(Modifier.size(size).clip(CircleShape).background(t.accent()), contentAlignment = Alignment.Center) {
+            Text(
+                t.name.take(1).uppercase(), color = onAccent(t.accent()),
+                style = if (size > 48.dp) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium
+            )
+        }
+    }
+}
+
+/** Crops the picked image to a centred square, scales it to 256 px and stores it in app storage. Returns the file name. */
+fun importIcon(ctx: Context, uri: Uri): String? = runCatching {
+    val cr = ctx.contentResolver
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
+    var s = 1
+    while (o.outWidth / (s * 2) >= 512 && o.outHeight / (s * 2) >= 512) s *= 2
+    var bmp = cr.openInputStream(uri)!!.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s })
+    }!!
+    val rot = cr.openInputStream(uri)!!.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }
+    val deg = when (rot) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+    if (deg != 0f) bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(deg) }, true)
+    val side = minOf(bmp.width, bmp.height)
+    val square = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+    val scaled = Bitmap.createScaledBitmap(square, 256, 256, true)
+    val name = "icon_${System.currentTimeMillis()}.jpg"
+    File(ctx.filesDir, "icons").mkdirs()
+    FileOutputStream(File(ctx.filesDir, "icons/$name")).use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    name
+}.getOrNull()
+
+fun deleteIcon(ctx: Context, name: String) {
+    File(ctx.filesDir, "icons/$name").delete()
 }
