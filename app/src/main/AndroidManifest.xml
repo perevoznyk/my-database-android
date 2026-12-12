@@ -3,11 +3,15 @@
 
     <application
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.MyDb">
+        <!-- No orientation or resizability restrictions: Android 17 ignores them on large screens anyway. -->
         <activity
             android:name=".MainActivity"
             android:exported="true">

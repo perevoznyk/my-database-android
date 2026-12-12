@@ -1,0 +1,198 @@
+package com.serhiy.mydb
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Alignment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val accent = t.accent()
+    val fg = onAccent(accent)
+    val fields = remember(t.id, ver) { db.fields(t.id) }
+    val recs = remember(t.id, ver) { db.records(t.id) }
+    var q by rememberSaveable { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+
+    // Search looks at text values only (not at photo file names).
+    val searchable = remember(fields) { fields.filter { it.type != FieldType.IMAGE }.map { it.id } }
+    val shown = remember(recs, q, searchable) {
+        if (q.isBlank()) recs
+        else recs.filter { r -> searchable.any { id -> r.values[id]?.contains(q, ignoreCase = true) == true } }
+    }
+
+    // CSV export is a backup: it always contains every record, whatever the search says.
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(toCsv(fields, recs).toByteArray()) } != null
+                }.getOrDefault(false)
+            }
+            if (!ok) toast(ctx, "Could not write the file")
+        }
+    }
+
+    val importCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            // Number of imported records, -1 = unreadable file, -2 = no column matches
+            val n = withContext(Dispatchers.IO) {
+                runCatching {
+                    val rows = parseCsv(readCsvText(ctx, uri))
+                    if (rows.size < 2) return@runCatching -1
+                    val header = rows[0].map { it.trim().lowercase() }
+                    val fids = header.map { h ->
+                        fields.firstOrNull { it.type != FieldType.IMAGE && it.name.trim().lowercase() == h }?.id
+                    }
+                    if (fids.all { it == null }) -2 else db.importCsvRows(t.id, fids, rows.drop(1))
+                }.getOrDefault(-1)
+            }
+            when {
+                n == -1 -> toast(ctx, "No data rows found in this file")
+                n == -2 -> toast(ctx, "No column names match the fields of this table")
+                else -> { changed(); toast(ctx, "Imported $n records") }
+            }
+        }
+    }
+
+    StatusBarIcons(accent.luminance() > 0.5f)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(t.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = { go(Screen.Home) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Edit table") }, onClick = { menu = false; go(Screen.Editor(t.id)) })
+                        DropdownMenuItem(text = { Text("Import CSV") }, onClick = { menu = false; importCsv.launch(arrayOf("*/*")) })
+                        DropdownMenuItem(
+                            text = { Text("Export CSV") },
+                            onClick = { menu = false; export.launch(t.name.replace(Regex("[\\\\/:*?\"<>|]"), "_") + ".csv") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Print") },
+                            onClick = {
+                                menu = false
+                                scope.launch {
+                                    val html = withContext(Dispatchers.IO) { tableToHtml(ctx, t, fields, shown) }
+                                    printHtml(ctx, t.name, html)
+                                }
+                            }
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = accent, titleContentColor = fg,
+                    navigationIconContentColor = fg, actionIconContentColor = fg
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { go(Screen.Form(t.id, null)) }, containerColor = accent, contentColor = fg
+            ) { Icon(Icons.Default.Add, "Add record") }
+        }
+    ) { pad ->
+        CenteredContent(pad) {
+            OutlinedTextField(
+                value = q, onValueChange = { q = it }, placeholder = { Text("Search") },
+                singleLine = true, shape = RoundedCornerShape(28.dp),
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Clear, "Clear search") } },
+                modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp)
+            )
+            Text(
+                "${shown.size} record${if (shown.size == 1) "" else "s"}",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            )
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 96.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(shown, key = { it.id }) { r ->
+                    val img = fields.firstOrNull { it.type == FieldType.IMAGE }?.let { r.values[it.id] }.orEmpty()
+                    val texts = fields.filter { it.type != FieldType.IMAGE }
+                        .mapNotNull { f -> r.values[f.id]?.takeIf { it.isNotBlank() }?.replace("\n", " ") }
+                    Card(
+                        onClick = { go(Screen.Form(t.id, r.id)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (img.isNotEmpty()) {
+                                Thumb(img, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)), ContentScale.Crop, 8)
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            Column {
+                                Text(
+                                    texts.firstOrNull() ?: "(empty)", style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                if (texts.size > 1) Text(
+                                    texts.drop(1).joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
