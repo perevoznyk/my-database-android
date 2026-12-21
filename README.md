@@ -1,4 +1,4 @@
-# My Database (com.serhiy.mydb)
+# My Database (eu.belgium.perevoznyk.mydb)
 
 Personal database app for Android: Kotlin, Jetpack Compose, Material 3.
 
@@ -12,8 +12,16 @@ Personal database app for Android: Kotlin, Jetpack Compose, Material 3.
   If Gradle 9.8.2 gives a problem, 9.6.0 (the default of AGP 9.5) is the safe fallback in
   `gradle/wrapper/gradle-wrapper.properties`.
 
-## Code map (package com.serhiy.mydb)
+## Code map (package eu.belgium.perevoznyk.mydb)
 * `MainActivity.kt` – activity, theme, navigation (state survives rotation / resizing / process death)
 * `HomeScreen.kt`, `TableEditorScreen.kt`, `RecordsScreen.kt`, `FormScreen.kt` – screens
 * `Components.kt` – shared UI (icons, thumbnails with background loading, adaptive layout helpers)
 * `Db.kt` – SQLite storage and migrations; `Csv.kt`, `Images.kt`, `Actions.kt` – CSV, photos, share/print/clipboard
+
+## Default features
+* **JSON backup / restore** (main screen ⋮ menu): everything, including photos and table icons.
+  Restore replaces all current data and is all-or-nothing for the database.
+* **Table export / import** (table ⋮ menu, also on the main screen): one table with fields, options, colour, icon, records and photos as a `.table.json` file; importing always adds a new table.
+* **CSV export / import** per table (table ⋮ menu), **PDF report** per table or for all tables.
+* Package / application id: `eu.belgium.perevoznyk.mydb`. Play Store icon: `play_store_icon_512.png`.
+* **Main screen groups:** up to 5 favorite tables (star on a table card) and the 5 most recently opened tables are shown above the list of all tables.

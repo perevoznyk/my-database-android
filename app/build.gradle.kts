@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.serhiy.mydb"
+    namespace = "eu.belgium.perevoznyk.mydb"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.serhiy.mydb"
+        applicationId = "eu.belgium.perevoznyk.mydb"
         minSdk = 26
         targetSdk = 37
         versionCode = 2
