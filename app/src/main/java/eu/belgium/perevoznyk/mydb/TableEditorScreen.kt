@@ -11,6 +11,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -62,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -75,9 +79,15 @@ data class FieldDraft(
     val opts: List<String> = emptyList()
 )
 
+/** Only the settings that belong to the type are saved (choices, currency, days before). */
 private fun FieldDraft.toSpec() = FieldSpec(
     id, name.trim(), type,
-    if (type == FieldType.SELECTION) opts.map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
+    when {
+        type in FieldType.OPTION_TYPES -> opts.map { it.trim().replace(";", ",") }.filter { it.isNotEmpty() }
+        type == FieldType.PRICE -> listOf(opts.firstOrNull().orEmpty().trim()).filter { it.isNotEmpty() }
+        type == FieldType.REMINDER -> listOf((opts.firstOrNull().orEmpty().toIntOrNull() ?: 0).toString())
+        else -> emptyList()
+    }
 )
 
 /** Keeps the drafts when the activity is recreated (rotation, window resize, process death). */
@@ -113,7 +123,7 @@ private val DraftsSaver = listSaver<SnapshotStateList<FieldDraft>, String>(
 )
 
 /** Create ([editing] = null) or edit a table. [done] gets the id of the edited table, or null for a new table. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> Unit) {
     val ctx = LocalContext.current
@@ -158,7 +168,7 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> 
             db.addTable(name.trim(), color, icon, specs)
             done(null)
         } else {
-            db.updateTable(editing.id, name.trim(), color, icon, specs).forEach { deleteImage(ctx, it) }
+            db.updateTable(editing.id, name.trim(), color, icon, specs).forEach { deleteAttachment(ctx, it) }
             if (original != icon) deleteIcon(ctx, original)
             done(editing.id)
         }
@@ -228,7 +238,7 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> 
 
             Text("Fields", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
             if (editing != null) Text(
-                "Existing fields can be renamed or removed. Text, Note, Number and Selection fields can be switched into each other; other types are fixed.",
+                "Existing fields can be renamed or removed. Text-like types (Text, Note, Number, Price, Choices, Phone, Email, Location, Barcode) can be switched into each other, Date and Date + reminder too, and a Photo can become Photos. Other types are fixed.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             fields.forEachIndexed { i, d ->
@@ -254,18 +264,36 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> 
                             value = d.name, onValueChange = { fields[i] = d.copy(name = it) },
                             label = { Text("Field name") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                         )
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FieldType.ALL.forEach { ty ->
                                 val o = d.origType
-                                val locked = o != null && ty != o && !(o in FieldType.TEXT_LIKE && ty in FieldType.TEXT_LIKE)
+                                val locked = o != null && ty != o && !FieldType.canSwitch(o, ty)
                                 FilterChip(
                                     selected = d.type == ty, enabled = !locked,
-                                    onClick = { fields[i] = d.copy(type = ty) },
+                                    onClick = {
+                                        if (ty != d.type) fields[i] = d.copy(type = ty, opts = FieldType.defaultOpts(d.type, ty, d.opts))
+                                    },
                                     label = { Text(FieldType.label(ty)) }
                                 )
                             }
                         }
-                        if (d.type == FieldType.SELECTION) OptionsEditor(d.opts) { fields[i] = d.copy(opts = it) }
+                        when {
+                            d.type in FieldType.OPTION_TYPES -> OptionsEditor(d.opts) { fields[i] = d.copy(opts = it) }
+                            d.type == FieldType.PRICE -> OutlinedTextField(
+                                value = d.opts.firstOrNull().orEmpty(),
+                                onValueChange = { fields[i] = d.copy(opts = listOf(it.take(4))) },
+                                label = { Text("Currency, for example € or USD") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth()
+                            )
+                            d.type == FieldType.REMINDER -> OutlinedTextField(
+                                value = d.opts.firstOrNull().orEmpty(),
+                                onValueChange = { v -> fields[i] = d.copy(opts = listOf(v.filter { c -> c in '0'..'9' }.take(3))) },
+                                label = { Text("Notify this many days before (0 = on the day, at 09:00)") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                            else -> Unit
+                        }
                     }
                 }
             }

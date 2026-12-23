@@ -11,8 +11,8 @@ android {
         applicationId = "eu.belgium.perevoznyk.mydb"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     buildTypes {
@@ -39,4 +39,5 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.play.services.code.scanner) // barcode field (Google code scanner, no camera permission)
 }

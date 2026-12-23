@@ -25,3 +25,9 @@ Personal database app for Android: Kotlin, Jetpack Compose, Material 3.
 * **CSV export / import** per table (table ⋮ menu), **PDF report** per table or for all tables.
 * Package / application id: `eu.belgium.perevoznyk.mydb`. Play Store icon: `play_store_icon_512.png`.
 * **Main screen groups:** up to 5 favorite tables (star on a table card) and the 5 most recently opened tables are shown above the list of all tables.
+
+## Field types
+Text, Note, Number, Price (currency), Selection, Multiple choice, Checkbox, Rating (1-5 stars), Date, Time,
+Date + reminder (notification N days before at 09:00), Photo, Photos, Documents (any file up to 10 MB),
+Link, Phone, Email, Location (opens the map), Barcode (scan with the Google code scanner).
+Photos and documents are stored in the app's private folder and included in JSON backups and table files.

@@ -39,6 +39,22 @@ class MainActivity : ComponentActivity() {
         val db = Db.get(this)
         setContent { AppTheme { Surface(Modifier.fillMaxSize()) { App(db) } } }
     }
+
+    // Reminder notifications: set the next alarm when the app is opened and after anything was changed in it.
+    override fun onStart() {
+        super.onStart()
+        refreshReminders()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        refreshReminders()
+    }
+
+    private fun refreshReminders() {
+        val app = applicationContext
+        Thread { Reminders.refresh(app, Db.get(app), Reminders.GRACE_APP) }.start()
+    }
 }
 
 // ---------- navigation ----------

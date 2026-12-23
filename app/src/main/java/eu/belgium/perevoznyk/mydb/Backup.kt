@@ -44,7 +44,7 @@ fun writeTableFile(ctx: Context, db: Db, table: Tbl, out: OutputStream) =
 
 private fun writeTables(ctx: Context, db: Db, tables: List<Tbl>, kind: String, out: OutputStream) {
     val w = JsonWriter(BufferedWriter(OutputStreamWriter(out, Charsets.UTF_8)))
-    val photos = LinkedHashSet<String>()
+    val files = LinkedHashSet<String>() // photos and documents
     val icons = LinkedHashSet<String>()
     w.beginObject()
     w.name("app").value(APP_ID)
@@ -78,7 +78,7 @@ private fun writeTables(ctx: Context, db: Db, tables: List<Tbl>, kind: String, o
             for (f in fields) {
                 val v = r.values[f.id].orEmpty()
                 w.value(v)
-                if (f.type == FieldType.IMAGE && v.isNotEmpty()) photos.add(v)
+                if (FieldType.isFile(f.type)) files.addAll(fileNames(v))
             }
             w.endArray()
         }
@@ -87,7 +87,8 @@ private fun writeTables(ctx: Context, db: Db, tables: List<Tbl>, kind: String, o
     }
     w.endArray()
     w.name("files").beginObject()
-    writeFiles(w, "img", photos) { imageFile(ctx, it) }
+    writeFiles(w, "img", files.filter { !it.startsWith("doc_") }.toSet()) { imageFile(ctx, it) }
+    writeFiles(w, "docs", files.filter { it.startsWith("doc_") }.toSet()) { docFile(ctx, it) }
     writeFiles(w, "icons", icons) { iconFile(ctx, it) }
     w.endObject()
     w.endObject()
@@ -153,7 +154,7 @@ fun restoreBackup(ctx: Context, db: Db, input: InputStream): BackupStats {
     }
     // The database now matches the backup: swap in the restored photos and icons.
     var files = 0
-    for (group in listOf("img", "icons")) {
+    for (group in listOf("img", "docs", "icons")) {
         val target = File(ctx.filesDir, group)
         target.deleteRecursively()
         val restored = File(staging, group)
@@ -185,7 +186,11 @@ fun importTables(ctx: Context, db: Db, input: InputStream): BackupStats {
         taken.add(n.lowercase())
         n
     }
-    val remapPhoto = { old: String -> photoNames.getOrPut(old) { "img_${UUID.randomUUID()}.jpg" } }
+    val remapPhoto = { old: String ->
+        photoNames.getOrPut(old) {
+            if (old.startsWith("doc_")) "doc_${UUID.randomUUID()}_${displayFileName(old)}" else "img_${UUID.randomUUID()}.jpg"
+        }
+    }
     val remapIcon = { old: String -> iconNames.getOrPut(old) { "icon_${UUID.randomUUID()}.jpg" } }
     var tables = 0
     var records = 0
@@ -268,7 +273,7 @@ private fun readTable(
             "records" -> {
                 if (tid < 0) create()
                 val fids = db.fields(tid).map { it.id } // same order as specs
-                val photoColumns = specs.map { it.type == FieldType.IMAGE }
+                val photoColumns = specs.map { FieldType.isFile(it.type) }
                 r.beginArray()
                 while (r.hasNext()) {
                     val values = HashMap<Long, String>()
@@ -277,7 +282,7 @@ private fun readTable(
                     while (r.hasNext()) {
                         var v = r.nextString()
                         if (v.isNotEmpty() && remapPhoto != null && photoColumns.getOrNull(i) == true) {
-                            v = remapPhoto(File(v).name)
+                            v = fileNames(v).joinToString("|") { remapPhoto(File(it).name) }
                         }
                         fids.getOrNull(i)?.let { values[it] = v }
                         i++
@@ -322,7 +327,7 @@ private fun readFilesInto(r: JsonReader, staging: File) {
     r.beginObject()
     while (r.hasNext()) {
         val group = r.nextName()
-        if (group != "img" && group != "icons") { r.skipValue(); continue }
+        if (group != "img" && group != "docs" && group != "icons") { r.skipValue(); continue }
         val dir = File(staging, group).apply { mkdirs() }
         r.beginObject()
         while (r.hasNext()) {
@@ -342,7 +347,7 @@ private fun readFilesRemapped(
     while (r.hasNext()) {
         val group = r.nextName()
         val names = when (group) {
-            "img" -> photoNames
+            "img", "docs" -> photoNames
             "icons" -> iconNames
             else -> { r.skipValue(); continue }
         }

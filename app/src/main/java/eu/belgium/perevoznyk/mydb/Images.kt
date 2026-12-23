@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.util.Base64
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -20,8 +21,60 @@ private fun safeFile(dir: File, name: String) = File(dir, File(name).name) // st
 fun imageFile(ctx: Context, name: String) = safeFile(File(ctx.filesDir, "img"), name)
 fun iconFile(ctx: Context, name: String) = safeFile(File(ctx.filesDir, "icons"), name)
 
-fun deleteImage(ctx: Context, name: String) {
-    if (name.isNotEmpty()) imageFile(ctx, name).delete()
+fun docFile(ctx: Context, name: String) = safeFile(File(ctx.filesDir, "docs"), name)
+
+/** Documents are named doc_..., photos img_...; the prefix tells where the file lives. */
+fun attachmentFile(ctx: Context, name: String) = if (name.startsWith("doc_")) docFile(ctx, name) else imageFile(ctx, name)
+
+fun deleteAttachment(ctx: Context, name: String) {
+    if (name.isNotEmpty()) attachmentFile(ctx, name).delete()
+}
+
+/** Photo and document fields store several file names separated by |. */
+fun fileNames(value: String): List<String> = value.split("|").filter { it.isNotBlank() }
+
+/** Name of an attached document as the user knows it (without the internal doc_<id>_ prefix). */
+fun displayFileName(name: String) = name.replaceFirst(Regex("^doc_[0-9a-fA-F-]{36}_"), "")
+
+const val MAX_DOCUMENT_BYTES = 10L * 1024 * 1024
+
+fun queryName(ctx: Context, uri: Uri): String = runCatching {
+    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+}.getOrNull().orEmpty()
+
+/** Size in bytes, -1 if unknown. */
+fun querySize(ctx: Context, uri: Uri): Long = runCatching {
+    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else -1L
+    }
+}.getOrNull() ?: -1L
+
+/** Copies a picked file (at most 10 MB) into app storage and returns its stored name, or null on failure. */
+fun importDocument(ctx: Context, uri: Uri): String? {
+    val clean = File(queryName(ctx, uri).ifBlank { "document" }).name.replace("|", "_")
+    val dir = File(ctx.filesDir, "docs").apply { mkdirs() }
+    val file = File(dir, "doc_${UUID.randomUUID()}_$clean")
+    return try {
+        var total = 0L
+        ctx.contentResolver.openInputStream(uri)!!.use { input ->
+            FileOutputStream(file).use { out ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    check(total <= MAX_DOCUMENT_BYTES) { "too large" }
+                    out.write(buffer, 0, n)
+                }
+            }
+        }
+        file.name
+    } catch (e: Exception) {
+        file.delete()
+        null
+    }
 }
 
 fun deleteIcon(ctx: Context, name: String) {

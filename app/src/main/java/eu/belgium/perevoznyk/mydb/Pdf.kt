@@ -24,7 +24,7 @@ private const val MAX_CELL_LINES = 30
  * column headings repeat on each page. Blocking: call from a background thread.
  */
 fun writePdf(sections: List<PdfSection>, out: OutputStream) {
-    val usable = sections.map { s -> s to s.fields.filter { it.type != FieldType.IMAGE } }
+    val usable = sections.map { s -> s to s.fields.filter { !FieldType.isPhoto(it.type) } }
     val wide = usable.any { it.second.size > 4 }
     PdfReport(if (wide) 842 else 595, if (wide) 595 else 842).use { report ->
         for ((section, cols) in usable) report.addSection(section, cols)

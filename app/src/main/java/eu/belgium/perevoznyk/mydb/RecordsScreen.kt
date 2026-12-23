@@ -67,7 +67,7 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
     var menu by remember { mutableStateOf(false) }
 
     // Search looks at text values only (not at photo file names).
-    val searchable = remember(fields) { fields.filter { it.type != FieldType.IMAGE && it.type != FieldType.BOOLEAN }.map { it.id } }
+    val searchable = remember(fields) { fields.filter { it.type !in FieldType.NON_SEARCHABLE }.map { it.id } }
     val shown = remember(recs, q, searchable) {
         if (q.isBlank()) recs
         else recs.filter { r -> searchable.any { id -> r.values[id]?.contains(q, ignoreCase = true) == true } }
@@ -131,12 +131,12 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
                     if (rows.size < 2) return@runCatching -1
                     val header = rows[0].map { it.trim().lowercase() }
                     val columns = header.map { h ->
-                        fields.firstOrNull { it.type != FieldType.IMAGE && it.name.trim().lowercase() == h }
+                        fields.firstOrNull { !FieldType.isFile(it.type) && it.name.trim().lowercase() == h }
                     }
                     val fids = columns.map { it?.id }
-                    val checkboxColumns = columns.map { it?.type == FieldType.BOOLEAN }
+                    val types = columns.map { it?.type }
                     val data = rows.drop(1).map { row ->
-                        row.mapIndexed { i, v -> if (checkboxColumns.getOrNull(i) == true) normalizeBool(v) else v }
+                        row.mapIndexed { i, v -> normalizeImport(types.getOrNull(i), v) }
                     }
                     if (fids.all { it == null }) -2 else db.importCsvRows(t.id, fids, data)
                 }.getOrDefault(-1)
@@ -219,10 +219,10 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(shown, key = { it.id }) { r ->
-                    val img = fields.firstOrNull { it.type == FieldType.IMAGE }?.let { r.values[it.id] }.orEmpty()
-                    val previews = fields.filter { it.type != FieldType.IMAGE }
+                    val img = fields.firstOrNull { FieldType.isPhoto(it.type) }?.let { fileNames(r.values[it.id].orEmpty()).firstOrNull() }.orEmpty()
+                    val previews = fields.filter { !FieldType.isPhoto(it.type) }
                         .map { f -> f to previewText(f, r.values[f.id]) }.filter { it.second != null }
-                    val titleEntry = previews.firstOrNull { it.first.type != FieldType.BOOLEAN }
+                    val titleEntry = previews.firstOrNull { it.first.type !in FieldType.NOT_A_TITLE }
                     val title = titleEntry?.second ?: "(empty)"
                     val details = previews.filter { it !== titleEntry }.map { it.second }
                     Card(

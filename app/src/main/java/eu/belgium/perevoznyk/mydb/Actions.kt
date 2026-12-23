@@ -6,6 +6,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import android.os.Build
 import android.print.PrintAttributes
 import android.print.PrintManager
@@ -87,16 +91,16 @@ fun copyToClipboard(ctx: Context, label: String, text: String) {
 // ---------- share a single record as text ----------
 
 fun recordAsText(t: Tbl, fields: List<Fld>, vals: Map<Long, String>): String {
-    val lines = fields.filter { it.type != FieldType.IMAGE }.mapNotNull { f ->
+    val lines = fields.filter { !FieldType.isPhoto(it.type) }.mapNotNull { f ->
         if (f.type == FieldType.BOOLEAN) "${f.name}: ${displayValue(f, vals[f.id].orEmpty())}"
-        else vals[f.id]?.takeIf { it.isNotBlank() }?.let { "${f.name}: $it" }
+        else vals[f.id]?.takeIf { it.isNotBlank() }?.let { "${f.name}: ${displayValue(f, it)}" }
     }
     return t.name + "\n\n" + lines.joinToString("\n")
 }
 
 fun recordSubject(t: Tbl, fields: List<Fld>, vals: Map<Long, String>): String {
     val first = fields.firstNotNullOfOrNull { f ->
-        if (f.type == FieldType.IMAGE || f.type == FieldType.BOOLEAN) null else vals[f.id]?.takeIf { it.isNotBlank() }
+        if (FieldType.isPhoto(f.type) || f.type in FieldType.NOT_A_TITLE) null else vals[f.id]?.takeIf { it.isNotBlank() }
     }
     return if (first == null) t.name else "${t.name}: ${first.lines().first()}"
 }
@@ -138,8 +142,8 @@ fun tableToHtml(ctx: Context, t: Tbl, fields: List<Fld>, recs: List<Rec>): Strin
         for (f in fields) {
             val v = r.values[f.id].orEmpty()
             sb.append("<td>")
-            if (f.type == FieldType.IMAGE && v.isNotEmpty()) {
-                imageDataUri(ctx, v, 240)?.let { sb.append("<img src='$it'>") }
+            if (FieldType.isPhoto(f.type)) {
+                fileNames(v).take(3).forEach { n -> imageDataUri(ctx, n, 240)?.let { sb.append("<img src='$it'> ") } }
             } else sb.append(esc(displayValue(f, v)))
             sb.append("</td>")
         }
@@ -165,7 +169,8 @@ fun recordToHtml(ctx: Context, t: Tbl, fields: List<Fld>, vals: Map<Long, String
         val v = vals[f.id].orEmpty()
         if (v.isBlank() && f.type != FieldType.BOOLEAN) continue
         sb.append("<tr><td class='l'>${esc(f.name)}</td><td>")
-        if (f.type == FieldType.IMAGE) imageDataUri(ctx, v, 900)?.let { sb.append("<img src='$it'>") } else sb.append(esc(displayValue(f, v)))
+        if (FieldType.isPhoto(f.type)) fileNames(v).forEach { n -> imageDataUri(ctx, n, 900)?.let { sb.append("<img src='$it'> ") } }
+        else sb.append(esc(displayValue(f, v)))
         sb.append("</td></tr>")
     }
     sb.append("</table></body></html>")
@@ -193,16 +198,81 @@ fun printHtml(activity: Context, title: String, html: String) {
     wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
 }
 
-// ---------- values of checkbox fields ----------
+// ---------- how values are shown and imported ----------
 
-/** Text shown for a value in reports and shared text ("Yes"/"No" for checkboxes). */
-fun displayValue(f: Fld, v: String) = if (f.type == FieldType.BOOLEAN) (if (v == "true") "Yes" else "No") else v
+/** "★★★☆☆" for a rating value 1..5, empty text if there is no rating. */
+fun stars(v: String): String {
+    val n = v.toIntOrNull()?.coerceIn(0, 5) ?: return ""
+    return "★".repeat(n) + "☆".repeat(5 - n)
+}
+
+/** Text shown for a value in reports, shared text and the record list. */
+fun displayValue(f: Fld, v: String): String = when (f.type) {
+    FieldType.BOOLEAN -> if (v == "true") "Yes" else "No"
+    FieldType.PRICE -> if (v.isBlank()) "" else "$v ${f.opts.firstOrNull().orEmpty()}".trim()
+    FieldType.RATING -> stars(v)
+    FieldType.DOCUMENTS -> fileNames(v).joinToString(", ") { displayFileName(it) }
+    else -> v
+}
 
 /** One-line text for the record list; null = nothing to show. A checked checkbox shows as "✓ Name". */
-fun previewText(f: Fld, v: String?): String? =
-    if (f.type == FieldType.BOOLEAN) { if (v == "true") "✓ ${f.name}" else null }
-    else v?.takeIf { it.isNotBlank() }?.replace("\n", " ")
+fun previewText(f: Fld, v: String?): String? = when (f.type) {
+    FieldType.BOOLEAN -> if (v == "true") "✓ ${f.name}" else null
+    FieldType.DOCUMENTS -> v?.takeIf { it.isNotBlank() }?.let { "📎 " + displayValue(f, it) }
+    else -> v?.takeIf { it.isNotBlank() }?.let { displayValue(f, it).replace("\n", " ") }?.takeIf { it.isNotBlank() }
+}
 
 /** Converts text from a CSV file to a checkbox value: yes, true, 1, x, ✓ ... are checked, everything else is not. */
 fun normalizeBool(s: String): String =
     if (s.trim().lowercase() in setOf("true", "yes", "y", "1", "x", "✓", "✔", "ja", "oui", "waar", "si", "sí", "да")) "true" else ""
+
+/** Cleans a value from a CSV file so that it fits the type of the field it is imported into. */
+fun normalizeImport(type: String?, v: String): String = when (type) {
+    FieldType.BOOLEAN -> normalizeBool(v)
+    FieldType.RATING -> v.trim().toIntOrNull()?.takeIf { it in 1..5 }?.toString().orEmpty()
+    FieldType.NUMBER, FieldType.PRICE -> cleanNumber(v.trim())
+    else -> v
+}
+
+// ---------- phone, e-mail, map, attachments, barcode ----------
+
+private fun tryStart(ctx: Context, intent: Intent, failure: String) {
+    try {
+        ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: ActivityNotFoundException) {
+        toast(ctx, failure)
+    }
+}
+
+fun dial(ctx: Context, number: String) =
+    tryStart(ctx, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number.trim(), null)), "No app can place a call")
+
+fun writeEmail(ctx: Context, address: String) =
+    tryStart(ctx, Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", address.trim(), null)), "No e-mail app found")
+
+fun openMap(ctx: Context, query: String) =
+    tryStart(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query.trim()))), "No map app found")
+
+/** Opens an attached document with another app (through the FileProvider declared in the manifest). */
+fun openAttachment(ctx: Context, name: String) {
+    val file = attachmentFile(ctx, name)
+    if (!file.exists()) {
+        toast(ctx, "The file is missing")
+        return
+    }
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+    tryStart(
+        ctx,
+        Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        "No app can open this file"
+    )
+}
+
+/** Google code scanner: runs inside Google Play services, so the app needs no camera permission. */
+fun scanBarcode(ctx: Context, onResult: (String) -> Unit) {
+    val options = GmsBarcodeScannerOptions.Builder().enableAutoZoom().build()
+    GmsBarcodeScanning.getClient(ctx, options).startScan()
+        .addOnSuccessListener { code -> code.rawValue?.let(onResult) }
+        .addOnFailureListener { toast(ctx, "Barcode scanning is not available on this device") }
+}

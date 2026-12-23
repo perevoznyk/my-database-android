@@ -255,7 +255,7 @@ fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
             text = { Text("“${t.name}” and all its records will be deleted.") },
             confirmButton = {
                 TextButton(onClick = {
-                    db.deleteTable(t.id).forEach { deleteImage(ctx, it) }
+                    db.deleteTable(t.id).forEach { deleteAttachment(ctx, it) }
                     deleteIcon(ctx, t.icon)
                     del = null
                     changed()

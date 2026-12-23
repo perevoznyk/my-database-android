@@ -2,7 +2,6 @@ package eu.belgium.perevoznyk.mydb
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -30,11 +29,7 @@ fun readCsvText(ctx: Context, uri: Uri): String {
 }
 
 /** Display name of a picked document without its extension; blank if unknown. */
-fun displayName(ctx: Context, uri: Uri): String = runCatching {
-    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-        if (it.moveToFirst()) it.getString(0) else null
-    }
-}.getOrNull().orEmpty().substringBeforeLast('.')
+fun displayName(ctx: Context, uri: Uri): String = queryName(ctx, uri).substringBeforeLast('.')
 
 /** Parses CSV text: quotes, line breaks inside quotes and the delimiter (, ; or tab) taken from the first line. */
 fun parseCsv(raw: String): List<List<String>> {

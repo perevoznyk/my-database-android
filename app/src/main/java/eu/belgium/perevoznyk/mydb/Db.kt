@@ -5,26 +5,70 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-/** Field types. Values are stored as plain text, only the editor and the form treat them differently. */
+/**
+ * Field types. Every value is stored as plain text; the editor and the form give it a different control.
+ * Fld.opts (stored with the field) means: the choices of Selection / Multiple choice, the currency of Price,
+ * the number of days before the date of "Date + reminder".
+ */
 object FieldType {
     const val TEXT = "text"
     const val NOTE = "note"
     const val NUMBER = "number"
-    const val SELECTION = "selection"
-    const val IMAGE = "image"
-    const val DATE = "date"
-    const val TIME = "time" // stored as HH:mm (24 hours)
-    const val BOOLEAN = "boolean" // shown as a checkbox; stored as "true" when checked, empty when not
+    const val PRICE = "price"           // number + currency (opts[0])
+    const val SELECTION = "selection"   // one of opts
+    const val MULTI = "multi"           // several of opts, stored as "a; b"
+    const val BOOLEAN = "boolean"       // checkbox; "true" when checked, empty when not
+    const val RATING = "rating"         // 1..5 stars
+    const val DATE = "date"             // yyyy-MM-dd
+    const val TIME = "time"             // HH:mm (24 hours)
+    const val REMINDER = "reminder"     // date + notification opts[0] days before at 09:00
+    const val IMAGE = "image"           // one photo (file name)
+    const val PHOTOS = "photos"         // several photos, file names separated by |
+    const val DOCUMENTS = "documents"   // several attached files, file names separated by |
     const val LINK = "link"
+    const val PHONE = "phone"
+    const val EMAIL = "email"
+    const val LOCATION = "location"     // address or place, opens the map
+    const val BARCODE = "barcode"       // text filled by scanning
 
-    val ALL = listOf(TEXT, NOTE, NUMBER, SELECTION, BOOLEAN, IMAGE, DATE, TIME, LINK)
+    val ALL = listOf(
+        TEXT, NOTE, NUMBER, PRICE, SELECTION, MULTI, BOOLEAN, RATING, DATE, TIME, REMINDER,
+        IMAGE, PHOTOS, DOCUMENTS, LINK, PHONE, EMAIL, LOCATION, BARCODE
+    )
 
-    /** Types that hold plain text, so an existing field can be switched between them without losing data. */
-    val TEXT_LIKE = setOf(TEXT, NOTE, NUMBER, SELECTION)
+    /** Types whose values are free text or numbers, so an existing field can be switched between them. */
+    val TEXT_LIKE = setOf(TEXT, NOTE, NUMBER, PRICE, SELECTION, MULTI, PHONE, EMAIL, LOCATION, BARCODE)
+    val DATE_LIKE = setOf(DATE, REMINDER)
+    val OPTION_TYPES = setOf(SELECTION, MULTI)
+
+    /** Not searched by the search box (the stored text means nothing to the user). */
+    val NON_SEARCHABLE = setOf(IMAGE, PHOTOS, DOCUMENTS, BOOLEAN, RATING)
+
+    /** Never used as the title of a record in the list. */
+    val NOT_A_TITLE = setOf(BOOLEAN, RATING, DOCUMENTS, REMINDER)
+
+    fun isPhoto(type: String) = type == IMAGE || type == PHOTOS
+    fun isFile(type: String) = isPhoto(type) || type == DOCUMENTS
+    fun copyable(type: String) = !isFile(type) && type != BOOLEAN && type != RATING
+
+    fun canSwitch(from: String, to: String) =
+        from == to || (from in TEXT_LIKE && to in TEXT_LIKE) || (from in DATE_LIKE && to in DATE_LIKE) ||
+            (from == IMAGE && to == PHOTOS)
+
+    /** Settings kept when the type of a field is changed in the editor. */
+    fun defaultOpts(from: String, to: String, opts: List<String>): List<String> = when {
+        from in OPTION_TYPES && to in OPTION_TYPES -> opts
+        to == PRICE -> listOf("€")
+        to == REMINDER -> listOf("0")
+        else -> emptyList()
+    }
 
     fun label(type: String) = when (type) {
         IMAGE -> "Photo"
+        PHOTOS -> "Photos"
         BOOLEAN -> "Checkbox"
+        MULTI -> "Multiple choice"
+        REMINDER -> "Date + reminder"
         else -> type.replaceFirstChar { it.uppercase() }
     }
 }
@@ -172,9 +216,9 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "mydb.db", nul
             val orphans = ArrayList<String>()
             for (f in old) {
                 if (f.id in keep) continue
-                if (f.type == FieldType.IMAGE) {
+                if (FieldType.isFile(f.type)) {
                     rawQuery("SELECT v FROM cell WHERE fid=? AND v<>''", arrayOf(f.id.toString())).use { c ->
-                        while (c.moveToNext()) orphans.add(c.getString(0))
+                        while (c.moveToNext()) orphans.addAll(fileNames(c.getString(0)))
                     }
                 }
                 execSQL("DELETE FROM cell WHERE fid=${f.id}")
@@ -245,16 +289,55 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "mydb.db", nul
         return images
     }
 
-    /** Photo file names used by a whole table (rid = null) or by one record. */
+    /** Photo and document file names used by a whole table (rid = null) or by one record. */
     private fun imageNames(tid: Long?, rid: Long?): List<String> {
         val (where, arg) = if (rid != null) "x.rid=?" to rid else "r.tid=?" to tid
         return readableDatabase.rawQuery(
             "SELECT x.v FROM cell x JOIN fld f ON f.id=x.fid JOIN rec r ON r.id=x.rid " +
-                "WHERE f.type='${FieldType.IMAGE}' AND x.v<>'' AND $where", arrayOf(arg.toString())
+                "WHERE f.type IN ('${FieldType.IMAGE}','${FieldType.PHOTOS}','${FieldType.DOCUMENTS}') AND x.v<>'' AND $where",
+            arrayOf(arg.toString())
         ).use { c ->
             val l = ArrayList<String>()
-            while (c.moveToNext()) l.add(c.getString(0))
+            while (c.moveToNext()) l.addAll(fileNames(c.getString(0)))
             l
+        }
+    }
+
+    /** All dates of "Date + reminder" fields, used to schedule the notifications. */
+    fun reminders(): List<ReminderItem> {
+        class RawRow(
+            val tid: Long, val tableName: String, val rid: Long, val fid: Long,
+            val fieldName: String, val opts: String, val value: String
+        )
+        val rows = ArrayList<RawRow>()
+        readableDatabase.rawQuery(
+            "SELECT t.id,t.name,r.id,f.id,f.name,f.opts,x.v FROM cell x JOIN fld f ON f.id=x.fid " +
+                "JOIN rec r ON r.id=x.rid JOIN tbl t ON t.id=r.tid WHERE f.type=? AND x.v<>''",
+            arrayOf(FieldType.REMINDER)
+        ).use { c ->
+            while (c.moveToNext()) {
+                rows.add(
+                    RawRow(
+                        c.getLong(0), c.getString(1).orEmpty(), c.getLong(2), c.getLong(3),
+                        c.getString(4).orEmpty(), c.getString(5).orEmpty(), c.getString(6).orEmpty()
+                    )
+                )
+            }
+        }
+        val titles = HashMap<Long, String>()
+        val fieldCache = HashMap<Long, List<Fld>>()
+        return rows.mapNotNull { r ->
+            val date = runCatching { java.time.LocalDate.parse(r.value) }.getOrNull() ?: return@mapNotNull null
+            val title = titles.getOrPut(r.rid) {
+                val fields = fieldCache.getOrPut(r.tid) { fields(r.tid) }
+                val values = recordValues(r.rid)
+                fields.firstNotNullOfOrNull { f ->
+                    if (f.type in FieldType.NOT_A_TITLE || FieldType.isFile(f.type)) null
+                    else values[f.id]?.takeIf { it.isNotBlank() }
+                }?.lines()?.first() ?: "(record)"
+            }
+            val days = r.opts.lines().firstOrNull()?.toIntOrNull()?.coerceIn(0, 365) ?: 0
+            ReminderItem("${r.rid}:${r.fid}", r.tableName, title, r.fieldName, date, days)
         }
     }
 
