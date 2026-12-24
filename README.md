@@ -156,7 +156,6 @@ The source code is in this repository (Kotlin and Jetpack Compose). Build instru
 
 ## License
 
-<!-- TODO: choose and add a license, for example MIT -->
-*(License to be added.)*
+[https://unlicense.org/](https://unlicense.org/)
 
 <p align="center"><sub>Made with care for people who like to keep things in order – and to themselves.</sub></p>
