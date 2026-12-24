@@ -1,33 +1,162 @@
-# My Database (eu.belgium.perevoznyk.mydb)
+<p align="center">
+  <img src="docs/images/app-icon.png" alt="My Database icon" width="128">
+</p>
 
-Personal database app for Android: Kotlin, Jetpack Compose, Material 3.
+<h1 align="center">My Database</h1>
 
-## Build
-* Open this folder in a current stable Android Studio (File > Open) and let Gradle sync.
-  Install **Android SDK Platform 37** (Android 17) in SDK Manager if Studio asks for it.
-* Toolchain: Android Gradle Plugin 9.5.3 (built-in Kotlin, no `kotlin-android` plugin), Gradle 9.8.2,
-  Kotlin 2.4.21, Compose BOM 2026.09.00, JDK 17+ (Studio's bundled JDK is fine).
-* compileSdk / targetSdk 37, minSdk 26.
-* Versions live in `gradle/libs.versions.toml`.
-  If Gradle 9.8.2 gives a problem, 9.6.0 (the default of AGP 9.5) is the safe fallback in
-  `gradle/wrapper/gradle-wrapper.properties`.
+<p align="center">
+  <b>Your own database in your pocket.</b><br>
+  Simple, private and completely offline.
+</p>
 
-## Code map (package eu.belgium.perevoznyk.mydb)
-* `MainActivity.kt` – activity, theme, navigation (state survives rotation / resizing / process death)
-* `HomeScreen.kt`, `TableEditorScreen.kt`, `RecordsScreen.kt`, `FormScreen.kt` – screens
-* `Components.kt` – shared UI (icons, thumbnails with background loading, adaptive layout helpers)
-* `Db.kt` – SQLite storage and migrations; `Csv.kt`, `Images.kt`, `Actions.kt` – CSV, photos, share/print/clipboard
+<p align="center">
+  🔒 No account &nbsp;•&nbsp; 📴 Works offline &nbsp;•&nbsp; 🚫 No ads &nbsp;•&nbsp; 🕵️ No tracking &nbsp;•&nbsp; 🆓 Your data stays on your phone
+</p>
 
-## Default features
-* **JSON backup / restore** (main screen ⋮ menu): everything, including photos and table icons.
-  Restore replaces all current data and is all-or-nothing for the database.
-* **Table export / import** (table ⋮ menu, also on the main screen): one table with fields, options, colour, icon, records and photos as a `.table.json` file; importing always adds a new table.
-* **CSV export / import** per table (table ⋮ menu), **PDF report** per table or for all tables.
-* Package / application id: `eu.belgium.perevoznyk.mydb`. Play Store icon: `play_store_icon_512.png`.
-* **Main screen groups:** up to 5 favorite tables (star on a table card) and the 5 most recently opened tables are shown above the list of all tables.
+<p align="center">
+  <!-- TODO: replace with the real Google Play link and badge -->
+  <a href="#get-the-app"><b>Get the app</b></a> · <a href="#your-privacy">Privacy</a> · <a href="#what-can-you-do">Features</a> · <a href="#questions-and-answers">Questions</a>
+</p>
 
-## Field types
-Text, Note, Number, Price (currency), Selection, Multiple choice, Checkbox, Rating (1-5 stars), Date, Time,
-Date + reminder (notification N days before at 09:00), Photo, Photos, Documents (any file up to 10 MB),
-Link, Phone, Email, Location (opens the map), Barcode (scan with the Google code scanner).
-Photos and documents are stored in the app's private folder and included in JSON backups and table files.
+---
+
+## Screenshots
+
+<!-- TODO: replace the four placeholder pictures in docs/screenshots/ with real screenshots (same file names) -->
+<p align="center">
+  <img src="docs/screenshots/screenshot-1-tables.png" alt="Your tables" width="23%">
+  <img src="docs/screenshots/screenshot-2-records.png" alt="Your records" width="23%">
+  <img src="docs/screenshots/screenshot-3-form.png" alt="One record" width="23%">
+  <img src="docs/screenshots/screenshot-4-editor.png" alt="Design your table" width="23%">
+</p>
+
+---
+
+## What is My Database?
+
+Do you keep notes about things in your life in paper folders, spreadsheets or in the photo gallery of your phone?
+
+**My Database** lets you build your own little database, exactly the way you want it, and fill it in a few taps. No technical knowledge needed. You decide what a "record" looks like – for example a wine with a photo, a name, a rating and a price – and the app gives you a clean form, a list you can search, and handy ways to print, share and back up.
+
+---
+
+## Your privacy
+
+> ### Your data never leaves your phone.
+
+My Database was built so that **you** are the only one who can see what you write down.
+
+- 📴 **Everything is stored on your phone only.** There is no cloud, no server and no online account.
+- 🌐 **The app does not even ask Android for permission to use the internet.** It simply cannot send your data anywhere.
+- 🚫 **No ads, no analytics, no trackers, no sign-up.**
+- 📷 **Photos and files are copied into the app's own private storage.** Other apps cannot browse them.
+- 🔔 **Reminders are created on your phone.** Nothing is sent to a notification service.
+- 💾 **Backups are files that you create and keep wherever you want** – on your phone, a memory card, your computer, or a cloud service of *your* choice. The app never uploads anything by itself.
+
+<sub>Good to know: Android itself may include app data in the phone backup if you switched on "Back up to Google Drive" in your phone settings. That is a setting of your phone, not of this app, and you can turn it off at any time.</sub>
+
+---
+
+## What can you do?
+
+### 🗂️ Build your own tables
+Create a table for anything: your wine cellar, spare parts, medicine, books, recipes, warranties, shop prices, plants, tools…
+Give every table its own **colour** and **picture**, and choose which fields it has. You can change your mind later – rename fields, add new ones or change their order.
+
+### 🧩 Pick from many field types
+
+| You want to store… | Use the field type |
+|---|---|
+| A short or a long text | **Text**, **Note** |
+| An amount or a price | **Number**, **Price** (with your own currency) |
+| One or several choices from your own list | **Selection**, **Multiple choice** |
+| Yes / no | **Checkbox** |
+| A score from 1 to 5 | **Rating** (stars) |
+| A date or a time | **Date**, **Time** |
+| A date you must not forget | **Date + reminder** (a notification before the date) |
+| Pictures | **Photo**, **Photos** |
+| Receipts, manuals, PDFs | **Documents** (any file up to 10 MB) |
+| Contact and place | **Phone**, **Email**, **Location** (opens the map), **Link** |
+| A product code | **Barcode** (scan it with the camera) |
+
+### 🔎 Find things fast
+Type a few letters and the list narrows down at once. Mark your **favourite tables** with a star, and the app keeps the ones you used last within reach.
+
+### 📤 Share, print and keep a copy
+- **Print** a table or a single record, or save it as a **PDF report**.
+- **Send a record as text** by e-mail, SMS or any messenger.
+- **Backup everything** in one file and **restore** it on the same or on a new phone.
+- **Move a single table** to another phone with *Export table* / *Import table* – with all its photos.
+- Open your data in **Excel or Google Sheets** with CSV export, or build a new table from a CSV file.
+
+---
+
+## How it works
+
+1. **Create a table** – give it a name, a colour and your fields.
+2. **Add records** – fill in the form: type, tap, pick a photo.
+3. **Use it** – search, print, share or set reminders. That's all.
+
+---
+
+## Ideas for what to keep in it
+
+- 🏷️ Price tags you photographed in shops, to compare prices later
+- 🔩 Spare parts, screws and materials for your home projects
+- 💊 Medicine at home, with expiry dates and reminders
+- 🍷 Wines you tasted, with photo, rating and where you bought them
+- 🧾 Warranties and receipts with the documents attached
+- 📚 Books, films, games – lent or not?
+- 🌱 Plants, tools, collections, recipes…
+
+---
+
+## Get the app
+
+<!-- TODO: add the real links -->
+- **Google Play:** *(link coming soon)*
+- **Direct download (APK):** see the [Releases](../../releases) page of this repository
+
+**Requirements:** Android 8.0 or newer. Works on phones and tablets.
+
+A few things are optional and only ask when you use them:
+- **Notifications** – only if you create a *Date + reminder* field.
+- **Barcode scanning** – uses Google's scanner on your phone (needs Google Play services). The app needs no camera permission for it.
+
+---
+
+## Questions and answers
+
+**Do I need an internet connection?**
+No. The app works completely offline.
+
+**Do I need an account?**
+No account, no e-mail address, no password.
+
+**Where is my data?**
+In the private storage of the app on your phone. Nowhere else.
+
+**What happens if I lose or change my phone?**
+Make a backup from time to time (menu on the main screen → *Backup (JSON)*) and keep the file in a safe place. On the new phone choose *Restore from backup*. The backup file is **not encrypted**, so store it somewhere only you can access.
+
+**Can I use my data in Excel?**
+Yes. Every table can be exported as a CSV file that opens in Excel, LibreOffice and Google Sheets.
+
+**Is it free?**
+*(Add your answer here.)*
+
+**I found a problem or have an idea.**
+Please open an [issue](../../issues) – thank you!
+
+---
+
+## For developers
+
+The source code is in this repository (Kotlin and Jetpack Compose). Build instructions and a short code map are in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## License
+
+<!-- TODO: choose and add a license, for example MIT -->
+*(License to be added.)*
+
+<p align="center"><sub>Made with care for people who like to keep things in order – and to themselves.</sub></p>

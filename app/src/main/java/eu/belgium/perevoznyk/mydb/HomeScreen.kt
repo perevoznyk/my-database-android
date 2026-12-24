@@ -58,6 +58,7 @@ import java.time.LocalDate
 
 private val SIDE_PADDING = 16.dp
 private const val MAX_GROUP = 5 // favorites and recently opened tables shown at the top
+private const val RECENT_MIN_TABLES = 10 // the "Recently opened" group appears only with more tables than this
 
 @Composable
 fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
@@ -216,7 +217,9 @@ fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
         } else {
             val favoriteCount = tables.count { it.favorite }
             val favorites = tables.filter { it.favorite }.take(MAX_GROUP)
-            val recent = tables.filter { it.lastOpened > 0 }.sortedByDescending { it.lastOpened }.take(MAX_GROUP)
+            val recent = if (tables.size > RECENT_MIN_TABLES) {
+                tables.filter { it.lastOpened > 0 }.sortedByDescending { it.lastOpened }.take(MAX_GROUP)
+            } else emptyList()
             val open: (Tbl) -> Unit = { go(Screen.Records(it.id)) }
             val toggleFavorite: (Tbl) -> Unit = { t ->
                 if (!t.favorite && favoriteCount >= MAX_GROUP) {
