@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  🔒 No account &nbsp;•&nbsp; 📴 Works offline &nbsp;•&nbsp; 🚫 No ads &nbsp;•&nbsp; 🕵️ No tracking &nbsp;•&nbsp; 🆓 Your data stays on your phone
+  🔒 No account &nbsp;•&nbsp; 📴 Works offline &nbsp;•&nbsp; 🚫 No ads &nbsp;•&nbsp; 🕵️ No tracking &nbsp;•&nbsp; 🆓 Free for everyone &nbsp;•&nbsp; 💚 Your data stays on your phone
 </p>
 
 <p align="center">
@@ -146,7 +146,7 @@ Make a backup from time to time (*Data* section → *Back up everything*) and ke
 Yes. Every table can be exported as a CSV file that opens in Excel, LibreOffice and Google Sheets.
 
 **Is it free?**
-*(Add your answer here.)*
+Yes, it is absolutely free: no price, no subscription, no ads and no hidden purchases. The app is also open source and in the public domain, so anyone can use it, learn from it and improve it. Let's make the world a better place. 🌍
 
 **I found a problem or have an idea.**
 Please open an [issue](../../issues) – thank you!
