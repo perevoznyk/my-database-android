@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -142,6 +146,9 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> 
         }
     }
     var removeAsk by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The field whose type is being chosen on the separate "Field type" screen (null = editor is shown)
+    var pickingFor by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pendingType by rememberSaveable { mutableStateOf("") }
 
     val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -157,6 +164,7 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> 
         back()
     }
     BackHandler { cancel() }
+    BackHandler(enabled = pickingFor != null) { pickingFor = null } // "<" on the type screen: no change
 
     val valid = name.isNotBlank() && fields.any { it.name.isNotBlank() } &&
         fields.none { it.id != null && it.name.isBlank() }
@@ -178,7 +186,22 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> 
         val x = fields[a]; fields[a] = fields[b]; fields[b] = x
     }
 
-    StatusBarIcons(!isSystemInDarkTheme())
+    val picking = pickingFor
+    if (picking != null && picking in fields.indices) {
+        val d = fields[picking]
+        FieldTypePicker(
+            fieldName = d.name, origType = d.origType, pending = pendingType,
+            onPending = { pendingType = it },
+            onBack = { pickingFor = null },
+            onSelect = { ty ->
+                if (ty != d.type) fields[picking] = d.copy(type = ty, opts = FieldType.defaultOpts(d.type, ty, d.opts))
+                pickingFor = null
+            }
+        )
+        return
+    }
+
+    StatusBarIcons(!LocalAppDark.current)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -264,18 +287,18 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> 
                             value = d.name, onValueChange = { fields[i] = d.copy(name = it) },
                             label = { Text("Field name") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FieldType.ALL.forEach { ty ->
-                                val o = d.origType
-                                val locked = o != null && ty != o && !FieldType.canSwitch(o, ty)
-                                FilterChip(
-                                    selected = d.type == ty, enabled = !locked,
-                                    onClick = {
-                                        if (ty != d.type) fields[i] = d.copy(type = ty, opts = FieldType.defaultOpts(d.type, ty, d.opts))
-                                    },
-                                    label = { Text(FieldType.label(ty)) }
-                                )
-                            }
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                .clickable { pendingType = d.type; pickingFor = i }
+                                .padding(horizontal = 4.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Field type", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                FieldType.label(d.type), style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         when {
                             d.type in FieldType.OPTION_TYPES -> OptionsEditor(d.opts) { fields[i] = d.copy(opts = it) }
@@ -288,7 +311,7 @@ fun TableEditorScreen(db: Db, editing: Tbl?, back: () -> Unit, done: (Long?) -> 
                             d.type == FieldType.REMINDER -> OutlinedTextField(
                                 value = d.opts.firstOrNull().orEmpty(),
                                 onValueChange = { v -> fields[i] = d.copy(opts = listOf(v.filter { c -> c in '0'..'9' }.take(3))) },
-                                label = { Text("Notify this many days before (0 = on the day, at 09:00)") },
+                                label = { Text("Notify this many days before (0 = on the day)") },
                                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                             )
@@ -349,5 +372,62 @@ private fun OptionsEditor(opts: List<String>, onChange: (List<String>) -> Unit) 
     }
     TextButton(onClick = { onChange(opts + "") }) {
         Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Add option")
+    }
+}
+
+/** Separate screen with the list of field types. "<" goes back without a change, "Select" applies the choice. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FieldTypePicker(
+    fieldName: String, origType: String?, pending: String,
+    onPending: (String) -> Unit, onBack: () -> Unit, onSelect: (String) -> Unit
+) {
+    StatusBarIcons(!LocalAppDark.current)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Field type") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { onSelect(pending) },
+                icon = { Icon(Icons.Default.Check, null) },
+                text = { Text("Select") }
+            )
+        }
+    ) { pad ->
+        FormColumn(pad) {
+            Text(
+                if (fieldName.isBlank()) "What will this field contain?" else "What will “$fieldName” contain?",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FieldType.ALL.forEach { ty ->
+                val locked = origType != null && ty != origType && !FieldType.canSwitch(origType, ty)
+                val selected = ty == pending
+                Card(
+                    onClick = { onPending(ty) },
+                    enabled = !locked,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                ) {
+                    Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(8.dp), enabled = !locked)
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(FieldType.label(ty), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                if (locked) "Cannot be changed for an existing field" else FieldType.description(ty),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(72.dp))
+        }
     }
 }

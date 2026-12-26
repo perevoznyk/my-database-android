@@ -63,6 +63,30 @@ object FieldType {
         else -> emptyList()
     }
 
+    /** Short explanation shown in the field type list of the table editor. */
+    fun description(type: String) = when (type) {
+        TEXT -> "A short line of text"
+        NOTE -> "Longer text with several lines"
+        NUMBER -> "Numbers only, with the numeric keyboard"
+        PRICE -> "An amount of money, with your own currency"
+        SELECTION -> "One choice from your own list"
+        MULTI -> "Several choices from your own list"
+        BOOLEAN -> "A checkbox: yes or no"
+        RATING -> "A rating from 1 to 5 stars"
+        DATE -> "A calendar date"
+        TIME -> "A time of day"
+        REMINDER -> "A date with a notification before it"
+        IMAGE -> "One photo"
+        PHOTOS -> "Several photos"
+        DOCUMENTS -> "Files such as PDFs or receipts (up to 10 MB each)"
+        LINK -> "A web address that you can open"
+        PHONE -> "A phone number that you can call"
+        EMAIL -> "An e-mail address that you can write to"
+        LOCATION -> "An address or place that opens the map"
+        BARCODE -> "A product code that you can scan with the camera"
+        else -> ""
+    }
+
     fun label(type: String) = when (type) {
         IMAGE -> "Photo"
         PHOTOS -> "Photos"

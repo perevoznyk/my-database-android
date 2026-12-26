@@ -400,6 +400,7 @@ private fun FieldInput(f: Fld, v: String, onChange: (String) -> Unit, files: Fil
 
         FieldType.REMINDER -> OutlinedCard(onClick = { pickDate(ctx, v, onChange) }, modifier = Modifier.fillMaxWidth()) {
             val days = f.opts.firstOrNull()?.toIntOrNull() ?: 0
+            val at = Settings.reminderTime(ctx)
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(f.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -408,7 +409,7 @@ private fun FieldInput(f: Fld, v: String, onChange: (String) -> Unit, files: Fil
                         color = if (v.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        if (days == 0) "Reminder on the day, at 09:00" else "Reminder $days days before, at 09:00",
+                        if (days == 0) "Reminder on the day, at $at" else "Reminder $days days before, at $at",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

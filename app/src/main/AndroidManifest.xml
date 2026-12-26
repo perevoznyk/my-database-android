@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+      The app works completely offline and must never use the network. The barcode scanner library (ML Kit)
+      adds INTERNET to the merged manifest for its usage statistics, so it is removed here on purpose.
+      Check "Build > Analyze APK > AndroidManifest.xml" after adding libraries: INTERNET must not appear.
+    -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
 
     <!-- Notifications of "Date + reminder" fields (asked when the first reminder is saved) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

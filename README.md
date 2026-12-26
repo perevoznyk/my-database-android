@@ -79,13 +79,16 @@ Give every table its own **colour** and **picture**, and choose which fields it 
 | Contact and place | **Phone**, **Email**, **Location** (opens the map), **Link** |
 | A product code | **Barcode** (scan it with the camera) |
 
+### 🧭 Three simple sections
+A bar at the bottom of the screen takes you to **Tables** (your tables), **Data** (import, PDF reports and backups) and **Settings** (light, dark or automatic appearance, and the time of day for reminders). While you are editing a record or designing a table the bar is hidden, so you cannot leave by accident with unsaved changes.
+
 ### 🔎 Find things fast
 Type a few letters and the list narrows down at once. Mark your **favourite tables** with a star, and the app keeps the ones you used last within reach.
 
 ### 📤 Share, print and keep a copy
 - **Print** a table or a single record, or save it as a **PDF report**.
 - **Send a record as text** by e-mail, SMS or any messenger.
-- **Backup everything** in one file and **restore** it on the same or on a new phone.
+- **Backup everything** in one file and **restore** it on the same or on a new phone (*Data* section).
 - **Move a single table** to another phone with *Export table* / *Import table* – with all its photos.
 - Open your data in **Excel or Google Sheets** with CSV export, or build a new table from a CSV file.
 
@@ -137,7 +140,7 @@ No account, no e-mail address, no password.
 In the private storage of the app on your phone. Nowhere else.
 
 **What happens if I lose or change my phone?**
-Make a backup from time to time (menu on the main screen → *Backup (JSON)*) and keep the file in a safe place. On the new phone choose *Restore from backup*. The backup file is **not encrypted**, so store it somewhere only you can access.
+Make a backup from time to time (*Data* section → *Back up everything*) and keep the file in a safe place. On the new phone choose *Restore from backup*. The backup file is **not encrypted**, so store it somewhere only you can access.
 
 **Can I use my data in Excel?**
 Yes. Every table can be exported as a CSV file that opens in Excel, LibreOffice and Google Sheets.
@@ -156,6 +159,7 @@ The source code is in this repository (Kotlin and Jetpack Compose). Build instru
 
 ## License
 
-[https://unlicense.org/](https://unlicense.org/)
+My Database is free software, released into the **public domain** under [The Unlicense](https://unlicense.org/).
+You can use, copy, change and share it for any purpose, with no conditions. The full text is in the [LICENSE](LICENSE) file.
 
 <p align="center"><sub>Made with care for people who like to keep things in order – and to themselves.</sub></p>

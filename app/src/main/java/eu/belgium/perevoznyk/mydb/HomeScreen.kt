@@ -63,141 +63,12 @@ private const val RECENT_MIN_TABLES = 10 // the "Recently opened" group appears 
 @Composable
 fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val tables = remember(ver) { db.tables() }
     var del by remember { mutableStateOf<Tbl?>(null) }
-    var menu by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf<String?>(null) } // message while a long job runs
-    var confirmRestore by rememberSaveable { mutableStateOf(false) }
-    val headerColor = MaterialTheme.colorScheme.primary
-    val fg = MaterialTheme.colorScheme.onPrimary
 
-    val importNew = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            // (table id, record count) or null when the file cannot be read
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val rows = parseCsv(readCsvText(ctx, uri))
-                    if (rows.isEmpty()) null else {
-                        val headers = rows[0].mapIndexed { i, h -> h.trim().ifEmpty { "Column ${i + 1}" } }
-                        val name = displayName(ctx, uri).ifBlank { "Imported table" }
-                        db.createTableFromCsv(name, headers, rows.drop(1)) to rows.size - 1
-                    }
-                }.getOrNull()
-            }
-            if (result == null) {
-                toast(ctx, "Could not read data from this file")
-            } else {
-                changed()
-                go(Screen.Records(result.first))
-                toast(ctx, "Imported ${result.second} records")
-            }
-        }
-    }
-
-    val backupFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) scope.launch {
-            busy = "Creating backup…"
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { writeBackup(ctx, db, it) } }.isSuccess
-            }
-            busy = null
-            toast(ctx, if (ok) "Backup saved" else "Could not write the backup file")
-        }
-    }
-
-    val restoreFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            busy = "Restoring…"
-            val result = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openInputStream(uri)!!.use { restoreBackup(ctx, db, it) } }
-            }
-            busy = null
-            result.onSuccess { s ->
-                changed()
-                toast(ctx, "Restored ${s.tables} tables, ${s.records} records and ${s.files} files")
-            }.onFailure { e ->
-                toast(ctx, (e as? BackupException)?.message ?: "Could not read the backup file")
-            }
-        }
-    }
-
-    val importTableFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch {
-            busy = "Importing…"
-            val result = withContext(Dispatchers.IO) {
-                runCatching { ctx.contentResolver.openInputStream(uri)!!.use { importTables(ctx, db, it) } }
-            }
-            busy = null
-            result.onSuccess { stats ->
-                changed()
-                if (stats.lastTableId >= 0) go(Screen.Records(stats.lastTableId))
-                toast(ctx, importMessage(stats))
-            }.onFailure { e ->
-                toast(ctx, (e as? BackupException)?.message ?: "Could not read the file")
-            }
-        }
-    }
-
-    val pdfFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri != null) scope.launch {
-            busy = "Creating PDF…"
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val sections = db.tables().map { t -> PdfSection(t, db.fields(t.id), db.records(t.id).asReversed()) }
-                    ctx.contentResolver.openOutputStream(uri, "wt")!!.use { writePdf(sections, it) }
-                }.isSuccess
-            }
-            busy = null
-            toast(ctx, if (ok) "PDF report saved" else "Could not create the PDF")
-        }
-    }
-
-    StatusBarIcons(headerColor.luminance() > 0.5f)
     Scaffold(
-        topBar = {
-            // Compact colourful header: icon + title on one line
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
-                    .background(headerColor)
-                    .statusBarsPadding()
-                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppLogo(40.dp) // same artwork as the launcher icon
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "My Tables", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold, color = fg, maxLines = 1
-                )
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = fg) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Import CSV as new table") },
-                            onClick = { menu = false; importNew.launch(arrayOf("*/*")) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Import table file") },
-                            onClick = { menu = false; importTableFile.launch(arrayOf("application/json", "*/*")) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("PDF report (all tables)") },
-                            onClick = { menu = false; pdfFile.launch("my-database-report-${LocalDate.now()}.pdf") }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Backup (JSON)") },
-                            onClick = { menu = false; backupFile.launch("my-database-backup-${LocalDate.now()}.json") }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Restore from backup") },
-                            onClick = { menu = false; confirmRestore = true }
-                        )
-                    }
-                }
-            }
-        },
+        topBar = { AppHeader("My Tables") },
+        bottomBar = { AppBottomBar(Tab.Tables, go) },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { go(Screen.Editor(null)) },
@@ -209,7 +80,7 @@ fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
         if (tables.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
                 Text(
-                    "No tables yet.\nTap “New table” to create one,\nor import a CSV file from the ⋮ menu.",
+                    "No tables yet.\nTap “New table” to create one,\nor import data on the Data tab.",
                     textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(SIDE_PADDING)
                 )
@@ -268,28 +139,6 @@ fun HomeScreen(db: Db, ver: Int, go: (Screen) -> Unit, changed: () -> Unit) {
         )
     }
 
-    if (confirmRestore) {
-        AlertDialog(
-            onDismissRequest = { confirmRestore = false },
-            title = { Text("Restore from backup?") },
-            text = { Text("All current tables, records and photos are replaced by the content of the backup file.") },
-            confirmButton = {
-                TextButton(onClick = { confirmRestore = false; restoreFile.launch(arrayOf("application/json", "*/*")) }) {
-                    Text("Choose file")
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("Cancel") } }
-        )
-    }
-
-    busy?.let { message ->
-        AlertDialog(
-            onDismissRequest = {}, // cannot be dismissed while the job runs
-            confirmButton = {},
-            title = { Text(message) },
-            text = { CircularProgressIndicator() }
-        )
-    }
 }
 
 @Composable

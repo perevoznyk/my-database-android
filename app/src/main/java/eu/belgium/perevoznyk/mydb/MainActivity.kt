@@ -18,6 +18,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -37,7 +39,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val db = Db.get(this)
-        setContent { AppTheme { Surface(Modifier.fillMaxSize()) { App(db) } } }
+        setContent {
+            var theme by rememberSaveable { mutableStateOf(Settings.theme(applicationContext)) }
+            AppTheme(theme) {
+                Surface(Modifier.fillMaxSize()) {
+                    App(db, theme) { mode ->
+                        theme = mode
+                        Settings.setTheme(applicationContext, mode)
+                    }
+                }
+            }
+        }
     }
 
     // Reminder notifications: set the next alarm when the app is opened and after anything was changed in it.
@@ -65,9 +77,13 @@ sealed class Screen {
     data class Editor(val tid: Long?) : Screen()
     data class Records(val tid: Long) : Screen()
     data class Form(val tid: Long, val rid: Long?) : Screen()
+    data object DataTab : Screen()
+    data object SettingsTab : Screen()
 
     fun encode(): String = when (this) {
         Home -> "home"
+        DataTab -> "data"
+        SettingsTab -> "settings"
         is Editor -> "editor:${tid ?: ""}"
         is Records -> "records:$tid"
         is Form -> "form:$tid:${rid ?: ""}"
@@ -80,6 +96,8 @@ private fun decodeScreen(s: String): Screen = try {
         "editor" -> Screen.Editor(p.getOrNull(1)?.toLongOrNull())
         "records" -> Screen.Records(p[1].toLong())
         "form" -> Screen.Form(p[1].toLong(), p.getOrNull(2)?.toLongOrNull())
+        "data" -> Screen.DataTab
+        "settings" -> Screen.SettingsTab
         else -> Screen.Home
     }
 } catch (e: Exception) {
@@ -89,7 +107,7 @@ private fun decodeScreen(s: String): Screen = try {
 private val ScreenSaver = Saver<Screen, String>(save = { it.encode() }, restore = { decodeScreen(it) })
 
 @Composable
-fun App(db: Db) {
+fun App(db: Db, theme: String, onTheme: (String) -> Unit) {
     var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf<Screen>(Screen.Home) }
     var ver by remember { mutableIntStateOf(0) } // bumped after every change so that lists reload
     val go: (Screen) -> Unit = { screen = it }
@@ -100,6 +118,8 @@ fun App(db: Db) {
 
     when (val s = screen) {
         Screen.Home -> HomeScreen(db, ver, go, changed)
+        Screen.DataTab -> DataScreen(db, changed, go)
+        Screen.SettingsTab -> SettingsScreen(db, theme, onTheme, go)
 
         is Screen.Editor -> {
             val t = remember(s.tid, ver) { s.tid?.let { db.table(it) } }
@@ -132,16 +152,31 @@ fun App(db: Db) {
 
 // ---------- theme ----------
 
+/** True when the app currently uses its dark theme (the choice in Settings, or the system setting). */
+val LocalAppDark = staticCompositionLocalOf { false }
+
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
+fun AppTheme(mode: String, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    val dark = when (mode) {
+        Settings.THEME_DARK -> true
+        Settings.THEME_LIGHT -> false
+        else -> isSystemInDarkTheme()
+    }
     val scheme = when {
         Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         dark -> darkColorScheme()
         else -> lightColorScheme()
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    // Keep the icons of the navigation bar readable when the app theme differs from the system theme.
+    val view = LocalView.current
+    SideEffect {
+        val window = view.context.findActivity()?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !dark
+    }
+    CompositionLocalProvider(LocalAppDark provides dark) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

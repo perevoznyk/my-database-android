@@ -14,13 +14,13 @@ import android.os.Build
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** One date of a "Date + reminder" field. The notification is shown [daysBefore] days earlier at 09:00. */
+/** One date of a "Date + reminder" field. The notification is shown [daysBefore] days earlier at the reminder time of the settings. */
 class ReminderItem(
     val key: String, val tableName: String, val title: String, val fieldName: String,
     val date: LocalDate, val daysBefore: Int
 ) {
-    val triggerAt: Long
-        get() = date.minusDays(daysBefore.toLong()).atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    fun triggerAt(hour: Int, minute: Int): Long =
+        date.minusDays(daysBefore.toLong()).atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 }
 
 /**
@@ -45,12 +45,13 @@ object Reminders {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val from = maxOf(prefs.getLong(KEY_LAST, 0L), now - graceMs)
         val items = db.reminders()
-        items.filter { it.triggerAt > from && it.triggerAt <= now }.forEach { show(app, it) }
+        val (hour, minute) = Settings.reminderHourMinute(app)
+        items.filter { val t = it.triggerAt(hour, minute); t > from && t <= now }.forEach { show(app, it) }
         prefs.edit().putLong(KEY_LAST, now).apply()
 
         val alarms = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = pendingIntent(app)
-        val next = items.map { it.triggerAt }.filter { it > now }.minOrNull()
+        val next = items.map { it.triggerAt(hour, minute) }.filter { it > now }.minOrNull()
         if (next == null) alarms.cancel(pending) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
     }
 

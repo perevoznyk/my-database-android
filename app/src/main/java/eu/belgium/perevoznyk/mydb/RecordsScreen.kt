@@ -194,6 +194,7 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
                 )
             )
         },
+        bottomBar = { AppBottomBar(Tab.Tables, go) },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { go(Screen.Form(t.id, null)) }, containerColor = accent, contentColor = fg
