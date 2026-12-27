@@ -17,6 +17,10 @@ object Settings {
     fun reminderTime(ctx: Context): String = prefs(ctx).getString("reminder_time", "09:00") ?: "09:00"
     fun setReminderTime(ctx: Context, time: String) = prefs(ctx).edit().putString("reminder_time", time).apply()
 
+    /** Sort order of the record list of a table (encoded SortOrder, default: newest first). */
+    fun sort(ctx: Context, tableId: Long): String = prefs(ctx).getString("sort_$tableId", "added:desc") ?: "added:desc"
+    fun setSort(ctx: Context, tableId: Long, order: String) = prefs(ctx).edit().putString("sort_$tableId", order).apply()
+
     /** The reminder time as (hour, minute). */
     fun reminderHourMinute(ctx: Context): Pair<Int, Int> {
         val p = reminderTime(ctx).split(":").mapNotNull { it.toIntOrNull() }

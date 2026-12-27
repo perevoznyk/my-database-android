@@ -2,6 +2,7 @@ package eu.belgium.perevoznyk.mydb
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -31,8 +35,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -73,6 +79,12 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
         else recs.filter { r -> searchable.any { id -> r.values[id]?.contains(q, ignoreCase = true) == true } }
     }
 
+    // Sort order, remembered for each table
+    var sortKey by rememberSaveable(t.id) { mutableStateOf(Settings.sort(ctx, t.id)) }
+    var showSort by rememberSaveable { mutableStateOf(false) }
+    val order = parseSort(sortKey)
+    val sorted = remember(shown, fields, sortKey) { sortRecords(shown, fields, parseSort(sortKey)) }
+
     // CSV export is a backup: it always contains every record, whatever the search says.
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch {
@@ -89,7 +101,7 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
-                    ctx.contentResolver.openOutputStream(uri, "wt")!!.use { writePdf(listOf(PdfSection(t, fields, shown)), it) }
+                    ctx.contentResolver.openOutputStream(uri, "wt")!!.use { writePdf(listOf(PdfSection(t, fields, sorted)), it) }
                 }.isSuccess
             }
             toast(ctx, if (ok) "PDF report saved" else "Could not create the PDF")
@@ -149,6 +161,37 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
         }
     }
 
+    if (showSort) {
+        val currentField = fields.firstOrNull { it.id == order.fieldId }
+        val (ascLabel, descLabel) = sortDirectionLabels(currentField)
+        // Changing what is sorted by resets the direction to a sensible default for it
+        fun choose(fieldId: Long?, ascending: Boolean) {
+            val key = SortOrder(fieldId, ascending).encode()
+            sortKey = key
+            Settings.setSort(ctx, t.id, key)
+        }
+        AlertDialog(
+            onDismissRequest = { showSort = false },
+            title = { Text("Sort records") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Sort by", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    SortChoice("Date added", order.fieldId == null) { choose(null, false) }
+                    fields.filter { it.type !in NOT_SORTABLE }.forEach { f ->
+                        SortChoice(f.name, order.fieldId == f.id) { choose(f.id, true) }
+                    }
+                    Text(
+                        "Order", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                    SortChoice(ascLabel, order.ascending) { choose(order.fieldId, true) }
+                    SortChoice(descLabel, !order.ascending) { choose(order.fieldId, false) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSort = false }) { Text("Done") } }
+        )
+    }
+
     StatusBarIcons(accent.luminance() > 0.5f)
     Scaffold(
         topBar = {
@@ -181,7 +224,7 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
                             onClick = {
                                 menu = false
                                 scope.launch {
-                                    val html = withContext(Dispatchers.IO) { tableToHtml(ctx, t, fields, shown) }
+                                    val html = withContext(Dispatchers.IO) { tableToHtml(ctx, t, fields, sorted) }
                                     printHtml(ctx, t.name, html)
                                 }
                             }
@@ -209,17 +252,19 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
                 trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Clear, "Clear search") } },
                 modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp)
             )
-            Text(
-                "${shown.size} record${if (shown.size == 1) "" else "s"}",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-            )
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${shown.size} record${if (shown.size == 1) "" else "s"}", Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = { showSort = true }) { Text("Sort: " + describeSort(order, fields)) }
+            }
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 96.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(shown, key = { it.id }) { r ->
+                items(sorted, key = { it.id }) { r ->
                     val img = fields.firstOrNull { FieldType.isPhoto(it.type) }?.let { fileNames(r.values[it.id].orEmpty()).firstOrNull() }.orEmpty()
                     val previews = fields.filter { !FieldType.isPhoto(it.type) }
                         .map { f -> f to previewText(f, r.values[f.id]) }.filter { it.second != null }
@@ -252,5 +297,16 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SortChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(10.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }

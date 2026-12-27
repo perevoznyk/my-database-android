@@ -83,7 +83,7 @@ Give every table its own **colour** and **picture**, and choose which fields it 
 A bar at the bottom of the screen takes you to **Tables** (your tables), **Data** (import, PDF reports and backups) and **Settings** (light, dark or automatic appearance, and the time of day for reminders). While you are editing a record or designing a table the bar is hidden, so you cannot leave by accident with unsaved changes.
 
 ### 🔎 Find things fast
-Type a few letters and the list narrows down at once. Mark your **favourite tables** with a star, and the app keeps the ones you used last within reach.
+Type a few letters and the list narrows down at once. **Sort** the records by the date you added them or by any field – name, price, rating, date… The app remembers the order for each table. Mark your **favourite tables** with a star, and the app keeps the ones you used last within reach.
 
 ### 📤 Share, print and keep a copy
 - **Print** a table or a single record, or save it as a **PDF report**.
