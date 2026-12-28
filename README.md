@@ -90,6 +90,7 @@ Type a few letters and the list narrows down at once. **Sort** the records by th
 - **Send a record as text** by e-mail, SMS or any messenger.
 - **Backup everything** in one file and **restore** it on the same or on a new phone (*Data* section).
 - **Move a single table** to another phone with *Export table* / *Import table* – with all its photos.
+- **Templates:** save the design of a table (without its records) and create new empty tables from it – handy to reuse or share a layout.
 - Open your data in **Excel or Google Sheets** with CSV export, or build a new table from a CSV file.
 
 ---

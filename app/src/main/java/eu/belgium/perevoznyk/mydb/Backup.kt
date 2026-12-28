@@ -16,7 +16,8 @@ import java.util.UUID
 
 /**
  * JSON files with tables, fields, records, photos and table icons (photos are Base64 encoded).
- * One format is used for the full backup (kind = "backup") and for a single exported table (kind = "table").
+ * One format is used for the full backup (kind = "backup"), a single exported table (kind = "table") and a
+ * table template (kind = "template": the definition only, "records" is empty).
  * Reading and writing are streamed, so large files do not need much memory.
  *
  *  { "app", "format", "kind", "exported",
@@ -27,6 +28,7 @@ private const val APP_ID = "eu.belgium.perevoznyk.mydb"
 private const val FORMAT = 1
 private const val KIND_BACKUP = "backup"
 private const val KIND_TABLE = "table"
+private const val KIND_TEMPLATE = "template"
 
 class BackupException(message: String) : Exception(message)
 
@@ -42,7 +44,13 @@ fun writeBackup(ctx: Context, db: Db, out: OutputStream) = writeTables(ctx, db, 
 fun writeTableFile(ctx: Context, db: Db, table: Tbl, out: OutputStream) =
     writeTables(ctx, db, listOf(table), KIND_TABLE, out)
 
-private fun writeTables(ctx: Context, db: Db, tables: List<Tbl>, kind: String, out: OutputStream) {
+/** The definition of a table only (name, colour, icon, fields and their settings), without any records. */
+fun writeTemplateFile(ctx: Context, db: Db, table: Tbl, out: OutputStream) =
+    writeTables(ctx, db, listOf(table), KIND_TEMPLATE, out, withData = false)
+
+private fun writeTables(
+    ctx: Context, db: Db, tables: List<Tbl>, kind: String, out: OutputStream, withData: Boolean = true
+) {
     val w = JsonWriter(BufferedWriter(OutputStreamWriter(out, Charsets.UTF_8)))
     val files = LinkedHashSet<String>() // photos and documents
     val icons = LinkedHashSet<String>()
@@ -58,7 +66,7 @@ private fun writeTables(ctx: Context, db: Db, tables: List<Tbl>, kind: String, o
         w.name("name").value(t.name)
         w.name("color").value(t.color.toLong())
         w.name("icon").value(t.icon)
-        w.name("favorite").value(t.favorite)
+        w.name("favorite").value(withData && t.favorite)
         if (t.icon.isNotEmpty()) icons.add(t.icon)
         w.name("fields").beginArray()
         for (f in fields) {
@@ -73,7 +81,7 @@ private fun writeTables(ctx: Context, db: Db, tables: List<Tbl>, kind: String, o
         w.endArray()
         w.name("records").beginArray()
         // records() lists the newest first; write the oldest first so that a restore keeps the order
-        for (r in db.records(t.id).asReversed()) {
+        for (r in if (withData) db.records(t.id).asReversed() else emptyList()) {
             w.beginArray()
             for (f in fields) {
                 val v = r.values[f.id].orEmpty()
@@ -130,7 +138,7 @@ fun restoreBackup(ctx: Context, db: Db, input: InputStream): BackupStats {
                     }
                     "format" -> if (r.nextInt() > FORMAT) throw BackupException("This file was made by a newer version of the app.")
                     "kind" -> if (r.nextString() != KIND_BACKUP) {
-                        throw BackupException("This file contains a single table. Use “Import table” instead.")
+                        throw BackupException("This is not a full backup. Use “Import a table file” or “Create a table from a template”.")
                     }
                     "tables" -> {
                         if (!recognised) throw BackupException("This file is not from this app.")
@@ -174,7 +182,7 @@ fun restoreBackup(ctx: Context, db: Db, input: InputStream): BackupStats {
  * and photos / icons get new file names, so an imported copy never shares files with the original.
  * Blocking: call from a background thread.
  */
-fun importTables(ctx: Context, db: Db, input: InputStream): BackupStats {
+fun importTables(ctx: Context, db: Db, input: InputStream, definitionOnly: Boolean = false): BackupStats {
     val photoNames = HashMap<String, String>() // name in file -> new name
     val iconNames = HashMap<String, String>()
     val written = ArrayList<File>()
@@ -211,7 +219,7 @@ fun importTables(ctx: Context, db: Db, input: InputStream): BackupStats {
                         if (!recognised) throw BackupException("This file is not from this app.")
                         r.beginArray()
                         while (r.hasNext()) {
-                            val t = readTable(r, db, remapPhoto, remapIcon, uniqueName)
+                            val t = readTable(r, db, remapPhoto, remapIcon, uniqueName, definitionOnly)
                             records += t.records; tables++; lastId = t.id
                         }
                         r.endArray()
@@ -243,7 +251,8 @@ private class TableRead(val id: Long, val records: Int)
  */
 private fun readTable(
     r: JsonReader, db: Db,
-    remapPhoto: ((String) -> String)?, remapIcon: ((String) -> String)?, uniqueName: ((String) -> String)?
+    remapPhoto: ((String) -> String)?, remapIcon: ((String) -> String)?, uniqueName: ((String) -> String)?,
+    definitionOnly: Boolean = false
 ): TableRead {
     var name = ""
     var color = 0
@@ -270,7 +279,7 @@ private fun readTable(
                 while (r.hasNext()) specs.add(readField(r))
                 r.endArray()
             }
-            "records" -> {
+            "records" -> if (definitionOnly) r.skipValue() else {
                 if (tid < 0) create()
                 val fids = db.fields(tid).map { it.id } // same order as specs
                 val photoColumns = specs.map { FieldType.isFile(it.type) }

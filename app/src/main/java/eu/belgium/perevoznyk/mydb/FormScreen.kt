@@ -330,6 +330,8 @@ private fun LabeledCard(name: String, content: @Composable () -> Unit) {
 @Composable
 private fun FieldInput(f: Fld, v: String, onChange: (String) -> Unit, files: FileActions) {
     val ctx = LocalContext.current
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    if (showDatePicker) DatePickerModal(v, onChange) { showDatePicker = false }
     when (f.type) {
         FieldType.IMAGE -> LabeledCard(f.name) {
             if (v.isNotEmpty()) Thumb(
@@ -384,12 +386,12 @@ private fun FieldInput(f: Fld, v: String, onChange: (String) -> Unit, files: Fil
             }
         }
 
-        FieldType.DATE -> OutlinedCard(onClick = { pickDate(ctx, v, onChange) }, modifier = Modifier.fillMaxWidth()) {
+        FieldType.DATE -> OutlinedCard(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(f.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        v.ifEmpty { "Select date" }, style = MaterialTheme.typography.bodyLarge,
+                        formatDate(v).ifEmpty { "Select date" }, style = MaterialTheme.typography.bodyLarge,
                         color = if (v.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -398,14 +400,14 @@ private fun FieldInput(f: Fld, v: String, onChange: (String) -> Unit, files: Fil
             }
         }
 
-        FieldType.REMINDER -> OutlinedCard(onClick = { pickDate(ctx, v, onChange) }, modifier = Modifier.fillMaxWidth()) {
+        FieldType.REMINDER -> OutlinedCard(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
             val days = f.opts.firstOrNull()?.toIntOrNull() ?: 0
             val at = Settings.reminderTime(ctx)
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(f.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        v.ifEmpty { "Select date" }, style = MaterialTheme.typography.bodyLarge,
+                        formatDate(v).ifEmpty { "Select date" }, style = MaterialTheme.typography.bodyLarge,
                         color = if (v.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                     )
                     Text(

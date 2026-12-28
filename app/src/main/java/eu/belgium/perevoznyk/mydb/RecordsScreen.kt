@@ -73,10 +73,16 @@ fun RecordsScreen(db: Db, t: Tbl, ver: Int, changed: () -> Unit, go: (Screen) ->
     var menu by remember { mutableStateOf(false) }
 
     // Search looks at text values only (not at photo file names).
-    val searchable = remember(fields) { fields.filter { it.type !in FieldType.NON_SEARCHABLE }.map { it.id } }
+    val searchable = remember(fields) { fields.filter { it.type !in FieldType.NON_SEARCHABLE } }
     val shown = remember(recs, q, searchable) {
         if (q.isBlank()) recs
-        else recs.filter { r -> searchable.any { id -> r.values[id]?.contains(q, ignoreCase = true) == true } }
+        else recs.filter { r ->
+            searchable.any { f ->
+                val v = r.values[f.id].orEmpty()
+                // search the stored text and the text as shown (for example dates as dd.mm.yyyy)
+                v.contains(q, ignoreCase = true) || displayValue(f, v).contains(q, ignoreCase = true)
+            }
+        }
     }
 
     // Sort order, remembered for each table

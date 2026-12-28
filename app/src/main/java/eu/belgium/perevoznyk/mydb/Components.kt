@@ -25,7 +25,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
@@ -49,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 // ---------- colours ----------
 
@@ -199,5 +207,29 @@ fun AppHeader(title: String) {
         AppLogo(40.dp) // same artwork as the launcher icon
         Spacer(Modifier.width(12.dp))
         Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = fg, maxLines = 1)
+    }
+}
+
+/**
+ * The app's date picker (Material 3 "Select date" dialog: calendar, month/year selection and a pencil button
+ * to type the date). Values go in and out as yyyy-MM-dd; an empty value starts at today.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickerModal(current: String, onPicked: (String) -> Unit, onDismiss: () -> Unit) {
+    // Dates outside the picker's range (1900-2100) would not be accepted, so start at today for them
+    val start = runCatching { LocalDate.parse(current) }.getOrNull()?.takeIf { it.year in 1900..2100 } ?: LocalDate.now()
+    val state = rememberDatePickerState(initialSelectedDateMillis = start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { onPicked(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()) }
+                onDismiss()
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    ) {
+        DatePicker(state = state, modifier = Modifier.verticalScroll(rememberScrollState()))
     }
 }

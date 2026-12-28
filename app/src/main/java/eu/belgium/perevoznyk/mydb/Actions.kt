@@ -44,15 +44,6 @@ fun cleanNumber(s: String): String {
     return sb.toString()
 }
 
-fun pickDate(ctx: Context, current: String, onPicked: (String) -> Unit) {
-    val c = Calendar.getInstance()
-    current.split("-").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 3 }?.let { c.set(it[0], it[1] - 1, it[2]) }
-    android.app.DatePickerDialog(
-        ctx, { _, y, m, d -> onPicked(String.format(Locale.ROOT, "%04d-%02d-%02d", y, m + 1, d)) },
-        c[Calendar.YEAR], c[Calendar.MONTH], c[Calendar.DAY_OF_MONTH]
-    ).show()
-}
-
 /** Time picker (12 or 24 hour clock as set on the phone); the value is always stored as HH:mm. */
 fun pickTime(ctx: Context, current: String, onPicked: (String) -> Unit) {
     val parts = current.split(":").mapNotNull { it.toIntOrNull() }
@@ -206,12 +197,29 @@ fun stars(v: String): String {
     return "★".repeat(n) + "☆".repeat(5 - n)
 }
 
+private val ISO_DATE = Regex("""^(\d{4})-(\d{2})-(\d{2})$""")
+private val TYPED_DATE = Regex("""^(\d{1,2})[./](\d{1,2})[./](\d{4})$""")
+
+/** A stored date (yyyy-MM-dd) as shown to the user: dd.mm.yyyy. */
+fun formatDate(v: String): String {
+    val (year, month, day) = ISO_DATE.matchEntire(v)?.destructured ?: return v
+    return "$day.$month.$year"
+}
+
+/** A date typed as dd.mm.yyyy or dd/mm/yyyy (for example in a CSV file) as yyyy-MM-dd; other text is kept. */
+fun parseDateInput(v: String): String {
+    val text = v.trim()
+    val (day, month, year) = TYPED_DATE.matchEntire(text)?.destructured ?: return text
+    return runCatching { java.time.LocalDate.of(year.toInt(), month.toInt(), day.toInt()).toString() }.getOrDefault(text)
+}
+
 /** Text shown for a value in reports, shared text and the record list. */
 fun displayValue(f: Fld, v: String): String = when (f.type) {
     FieldType.BOOLEAN -> if (v == "true") "Yes" else "No"
     FieldType.PRICE -> if (v.isBlank()) "" else "$v ${f.opts.firstOrNull().orEmpty()}".trim()
     FieldType.RATING -> stars(v)
     FieldType.DOCUMENTS -> fileNames(v).joinToString(", ") { displayFileName(it) }
+    FieldType.DATE, FieldType.REMINDER -> formatDate(v)
     else -> v
 }
 
@@ -231,6 +239,7 @@ fun normalizeImport(type: String?, v: String): String = when (type) {
     FieldType.BOOLEAN -> normalizeBool(v)
     FieldType.RATING -> v.trim().toIntOrNull()?.takeIf { it in 1..5 }?.toString().orEmpty()
     FieldType.NUMBER, FieldType.PRICE -> cleanNumber(v.trim())
+    FieldType.DATE, FieldType.REMINDER -> parseDateInput(v)
     else -> v
 }
 

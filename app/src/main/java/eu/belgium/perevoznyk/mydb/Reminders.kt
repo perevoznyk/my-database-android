@@ -73,8 +73,8 @@ object Reminders {
         )
         val text = when (item.daysBefore) {
             0 -> "${item.fieldName}: today"
-            1 -> "${item.fieldName}: tomorrow (${item.date})"
-            else -> "${item.fieldName}: in ${item.daysBefore} days (${item.date})"
+            1 -> "${item.fieldName}: tomorrow (${formatDate(item.date.toString())})"
+            else -> "${item.fieldName}: in ${item.daysBefore} days (${formatDate(item.date.toString())})"
         }
         val notification = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)

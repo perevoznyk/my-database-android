@@ -2,7 +2,15 @@ package eu.belgium.perevoznyk.mydb
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
@@ -25,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,6 +51,40 @@ fun DataScreen(db: Db, changed: () -> Unit, go: (Screen) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf<String?>(null) } // message while a long job runs
     var confirmRestore by rememberSaveable { mutableStateOf(false) }
+    var choosingTemplateTable by rememberSaveable { mutableStateOf(false) }
+    var templateTableId by rememberSaveable { mutableStateOf(-1L) } // the table being saved as a template
+
+    val saveTemplate = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val table = db.table(templateTableId)
+        if (uri != null && table != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { writeTemplateFile(ctx, db, table, it) } }.isSuccess
+            }
+            toast(ctx, if (ok) "Template saved" else "Could not write the file")
+        }
+    }
+
+    // Creates an empty table from a template (or from any table file; its records are ignored).
+    val useTemplate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openInputStream(uri)!!.use { importTables(ctx, db, it, definitionOnly = true) }
+                }
+            }
+            result.onSuccess { stats ->
+                changed()
+                if (stats.lastTableId >= 0) {
+                    go(Screen.Records(stats.lastTableId))
+                    toast(ctx, "Table created from the template")
+                } else {
+                    toast(ctx, "This file contains no table")
+                }
+            }.onFailure { e ->
+                toast(ctx, (e as? BackupException)?.message ?: "Could not read the file")
+            }
+        }
+    }
 
     val importCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -137,6 +180,18 @@ fun DataScreen(db: Db, changed: () -> Unit, go: (Screen) -> Unit) {
                 importTableFile.launch(arrayOf("application/json", "*/*"))
             }
 
+            SectionTitle("Templates")
+            ActionCard(Icons.Default.Share, "Save a table as a template", "Save only the design of a table (fields, colour, icon), without its records.") {
+                if (db.tables().isEmpty()) {
+                    toast(ctx, "There are no tables yet")
+                } else {
+                    choosingTemplateTable = true
+                }
+            }
+            ActionCard(Icons.Default.Add, "Create a table from a template", "Make a new, empty table from a saved design.") {
+                useTemplate.launch(arrayOf("application/json", "*/*"))
+            }
+
             SectionTitle("Reports")
             ActionCard(Icons.Default.Share, "PDF report of all tables", "One PDF with every table and its records.") {
                 pdfFile.launch("my-database-report-${LocalDate.now()}.pdf")
@@ -155,6 +210,32 @@ fun DataScreen(db: Db, changed: () -> Unit, go: (Screen) -> Unit) {
                 modifier = Modifier.padding(top = 4.dp)
             )
         }
+    }
+
+    if (choosingTemplateTable) {
+        AlertDialog(
+            onDismissRequest = { choosingTemplateTable = false },
+            title = { Text("Save which table?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    db.tables().forEach { t ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                choosingTemplateTable = false
+                                templateTableId = t.id
+                                saveTemplate.launch(safeFileName(t.name) + ".template.json")
+                            }.padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TableIcon(t, 36.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(t.name, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingTemplateTable = false }) { Text("Cancel") } }
+        )
     }
 
     if (confirmRestore) {
